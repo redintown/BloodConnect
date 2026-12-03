@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/AppError";
 import { requireRole } from "@/services/authService";
 import { donorService } from "@/services/donorService";
 import { verificationService } from "@/services/verificationService";
-import { matchResponseService } from "@/services/matchResponseService";
+import { matchResponseService, recoverDonorMatch } from "@/services/matchResponseService";
 import { donorProfileSchema } from "@/schemas/donor.schema";
 import { availabilitySchema, emergencySettingsSchema } from "@/schemas/availability.schema";
 
@@ -128,5 +128,16 @@ export async function markOnTheWayAction(
   }
 
   revalidateDonorPaths();
+  return { ok: true };
+}
+
+export async function withdrawDonorMatchAction(matchId: string): Promise<{ error: string } | { ok: true }> {
+  try {
+    await recoverDonorMatch(matchId, "WITHDRAW");
+  } catch (error) {
+    return actionError(error);
+  }
+  revalidateDonorPaths();
+  revalidatePath("/requests/[id]", "page");
   return { ok: true };
 }

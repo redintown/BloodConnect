@@ -1,140 +1,97 @@
-/**
- * Phase 10B DB integration harness.
- *
- * Skipped unless RUN_DB_INTEGRATION=1 and Supabase env vars are present.
- * Does not fake DB behavior when infrastructure is unavailable.
- */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
 import { describe, expect, it } from "vitest";
+import { liveSupabaseEnabled, localSupabaseClient } from "./localSupabaseFixture";
 
-const enabled = process.env.RUN_DB_INTEGRATION === "1";
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const live = liveSupabaseEnabled ? describe : describe.skip;
+const {
+  BC_IT_UNIQUE_REQUEST_ID: uniqueRequestId,
+  BC_IT_UNIQUE_MATCH_A_ID: uniqueMatchA,
+  BC_IT_UNIQUE_MATCH_B_ID: uniqueMatchB,
+  BC_IT_MATCH_A_ID: matchA,
+  BC_IT_MATCH_B_ID: matchB,
+  BC_IT_DONOR_USER_A: userA,
+  BC_IT_DONOR_USER_B: userB,
+  BC_IT_INCOMPAT_MATCH_ID: incompatibleMatch,
+  BC_IT_INCOMPAT_DONOR_USER: incompatibleDonor,
+  BC_IT_INVENTORY_OWNER_JWT: inventoryJwt,
+  BC_IT_COMPLETED_REQUEST_ID: completedRequest,
+  BC_IT_COMPLETED_REQUESTER_ID: completedRequester,
+} = process.env;
 
-const describeDb = enabled && url && anonKey && serviceKey ? describe : describe.skip;
+const publicSearchArgs = {
+  p_blood_group: "O_POS",
+  p_lat: 23.81,
+  p_lng: 90.41,
+  p_radius_km: 10,
+  p_organization_type: "ALL",
+} as const;
 
-function anonClient(): SupabaseClient {
-  return createClient(url!, anonKey!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
-function adminClient(): SupabaseClient {
-  return createClient(url!, serviceKey!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
-describeDb("Phase 10B DB integration (live Supabase)", () => {
-  it("denies authenticated/anon user_roles INSERT (P10B / 10A H1)", async () => {
-    const anon = anonClient();
-    const { error } = await anon.from("user_roles").insert({
+live("Phase 10B live Supabase integration", () => {
+  it("denies anonymous user_roles inserts", async () => {
+    const { error } = await localSupabaseClient("anon").from("user_roles").insert({
       user_id: "00000000-0000-4000-8000-000000000001",
       role: "DONOR",
     });
+    expect(error?.code).toBe("42501");
+  });
+
+  it("denies direct anonymous calls to the public search RPC", async () => {
+    const { error } = await localSupabaseClient("anon").rpc("search_public_blood_availability", publicSearchArgs);
     expect(error).toBeTruthy();
   });
 
-  it("denies direct anon EXECUTE of search_public_blood_availability (H4/10B)", async () => {
-    const anon = anonClient();
-    const { error } = await anon.rpc("search_public_blood_availability", {
-      p_blood_group: "O_POS",
-      p_lat: 23.81,
-      p_lng: 90.41,
-      p_radius_km: 10,
-      p_organization_type: "ALL",
-    });
-    expect(error).toBeTruthy();
-  });
-
-  it("service_role can still execute public search RPC", async () => {
-    const admin = adminClient();
-    const { error } = await admin.rpc("search_public_blood_availability", {
-      p_blood_group: "O_POS",
-      p_lat: 23.81,
-      p_lng: 90.41,
-      p_radius_km: 10,
-      p_organization_type: "ALL",
-    });
-    // Function may return empty set; permission must succeed.
+  it("allows the service role to execute the public search RPC", async () => {
+    const { error } = await localSupabaseClient("service").rpc("search_public_blood_availability", publicSearchArgs);
     expect(error).toBeNull();
   });
 
-  it("enforces one ACCEPTED match per request at DB level when fixture provided", async () => {
-    const requestId = process.env.BC_IT_REQUEST_ID;
-    const matchA = process.env.BC_IT_MATCH_A_ID;
-    const matchB = process.env.BC_IT_MATCH_B_ID;
-    if (!requestId || !matchA || !matchB) {
-      expect(true).toBe(true);
-      return;
+  it.skipIf(!uniqueRequestId || !uniqueMatchA || !uniqueMatchB)(
+    "enforces one accepted match per request at the database level",
+    async () => {
+      const admin = localSupabaseClient("service");
+      const first = await admin.from("blood_request_matches")
+        .update({ status: "ACCEPTED" }).eq("id", uniqueMatchA!).eq("blood_request_id", uniqueRequestId!)
+        .select("id").single();
+      expect(first.error).toBeNull();
+      const second = await admin.from("blood_request_matches")
+        .update({ status: "ACCEPTED" }).eq("id", uniqueMatchB!).eq("blood_request_id", uniqueRequestId!);
+      expect(second.error?.code).toBe("23505");
     }
+  );
 
-    const admin = adminClient();
-    const first = await admin
-      .from("blood_request_matches")
-      .update({ status: "ACCEPTED" })
-      .eq("id", matchA)
-      .eq("blood_request_id", requestId);
-    expect(first.error).toBeNull();
-
-    const second = await admin
-      .from("blood_request_matches")
-      .update({ status: "ACCEPTED" })
-      .eq("id", matchB)
-      .eq("blood_request_id", requestId);
-    expect(second.error).toBeTruthy();
-  });
-
-  it("dual accept: only one accept_blood_request_match succeeds when fixtures provided", async () => {
-    const matchA = process.env.BC_IT_MATCH_A_ID;
-    const matchB = process.env.BC_IT_MATCH_B_ID;
-    const userA = process.env.BC_IT_DONOR_USER_A;
-    const userB = process.env.BC_IT_DONOR_USER_B;
-    if (!matchA || !matchB || !userA || !userB) {
-      expect(true).toBe(true);
-      return;
-    }
-
-    const admin = adminClient();
-    const [r1, r2] = await Promise.all([
-      admin.rpc("accept_blood_request_match", {
-        p_match_id: matchA,
-        p_donor_user_id: userA,
-      }),
-      admin.rpc("accept_blood_request_match", {
-        p_match_id: matchB,
-        p_donor_user_id: userB,
-      }),
+  it.skipIf(!matchA || !matchB || !userA || !userB)("commits one winner in a dual-accept race", async () => {
+    const admin = localSupabaseClient("service");
+    const results = await Promise.all([
+      admin.rpc("accept_blood_request_match", { p_match_id: matchA!, p_donor_user_id: userA! }),
+      admin.rpc("accept_blood_request_match", { p_match_id: matchB!, p_donor_user_id: userB! }),
     ]);
-
-    const successes = [r1, r2].filter((r) => !r.error).length;
-    const failures = [r1, r2].filter((r) => r.error).length;
-    expect(successes).toBe(1);
-    expect(failures).toBe(1);
+    expect(results.filter((result) => !result.error)).toHaveLength(1);
+    expect(results.filter((result) => result.error)).toHaveLength(1);
   });
 
-  it("accept after incompatible blood group change is denied when fixture provided", async () => {
-    const matchId = process.env.BC_IT_INCOMPAT_MATCH_ID;
-    const donorUserId = process.env.BC_IT_INCOMPAT_DONOR_USER;
-    if (!matchId || !donorUserId) {
-      expect(true).toBe(true);
-      return;
-    }
-
-    const admin = adminClient();
-    const { error } = await admin.rpc("accept_blood_request_match", {
-      p_match_id: matchId,
-      p_donor_user_id: donorUserId,
+  it.skipIf(!incompatibleMatch || !incompatibleDonor)("denies an incompatible accept", async () => {
+    const { error } = await localSupabaseClient("service").rpc("accept_blood_request_match", {
+      p_match_id: incompatibleMatch!, p_donor_user_id: incompatibleDonor!,
     });
-    expect(error).toBeTruthy();
-    expect(String(error?.message ?? "")).toContain("BC_INCOMPATIBLE");
+    expect(error?.message).toContain("BC_INCOMPATIBLE");
   });
 
-  it("documents remaining fixture-gated cases (inventory / duplicate donation)", () => {
-    // Inventory under-adjust and duplicate donation require authenticated owner JWTs
-    // and seeded rows. See README.md for seeding guidance. Harness intentionally
-    // does not invent fake success without a live DB.
-    expect(enabled).toBe(true);
+  it.skipIf(!inventoryJwt)("refuses to decrease a fixture hospital's empty A+ inventory", async () => {
+    const { error } = await localSupabaseClient("anon", inventoryJwt).rpc("adjust_own_inventory", {
+      p_organization_type: "HOSPITAL", p_blood_group: "A_POS", p_delta: -1,
+    });
+    expect(error?.message).toContain("BC_INSUFFICIENT");
+  });
+
+  it.skipIf(!completedRequest || !completedRequester)("prevents completing the same donation twice", async () => {
+    const admin = localSupabaseClient("service");
+    const { error } = await admin.rpc("confirm_donation_received", {
+      p_request_id: completedRequest!, p_requester_id: completedRequester!,
+    });
+    expect(error?.message).toContain("BC_INVALID_STATUS");
+    const { count, error: countError } = await admin.from("donations").select("id", { count: "exact", head: true })
+      .eq("blood_request_id", completedRequest!);
+    expect(countError).toBeNull();
+    expect(count).toBe(1);
   });
 });

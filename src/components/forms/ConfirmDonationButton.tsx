@@ -7,7 +7,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
-export function ConfirmDonationButton({ requestId }: { requestId: string }) {
+export function ConfirmDonationButton({ requestId, matchId }: { requestId: string; matchId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -17,7 +17,7 @@ export function ConfirmDonationButton({ requestId }: { requestId: string }) {
     if (loading) return;
     setError(null);
     setLoading(true);
-    const result = await confirmDonationReceivedAction(requestId);
+    const result = await confirmDonationReceivedAction(requestId, matchId);
     setLoading(false);
     if ("error" in result) {
       setError(result.error);

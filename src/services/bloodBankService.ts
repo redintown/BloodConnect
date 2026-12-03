@@ -51,7 +51,7 @@ function mapOrgRpcError(error: { message?: string }): AppError {
 }
 
 async function readOwnLocation(): Promise<Coordinates | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.rpc("own_blood_bank_location");
   if (error) throw AppError.server(error);
   const row = Array.isArray(data) ? data[0] : data;
@@ -60,7 +60,7 @@ async function readOwnLocation(): Promise<Coordinates | null> {
 
 async function loadOwnRow(): Promise<BloodBankRow | null> {
   const user = await requireRole("BLOOD_BANK");
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("blood_banks")
     .select("id, name, phone, address, emergency_hours, verification_status, rejection_reason")
@@ -121,14 +121,14 @@ export const bloodBankService: BloodBankService = {
     const parsed = bloodBankProfileSchema.safeParse(input);
     if (!parsed.success) throw AppError.validation("Invalid input");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("create_own_blood_bank_profile", {
       p_name: parsed.data.name,
       p_phone: parsed.data.contactPhone,
       p_address: parsed.data.address,
       p_lat: parsed.data.location.latitude,
       p_lng: parsed.data.location.longitude,
-      p_emergency_hours: parsed.data.emergencyHours ?? null,
+      p_emergency_hours: parsed.data.emergencyHours ?? undefined,
     });
     if (error) throw mapOrgRpcError(error);
 
@@ -142,14 +142,14 @@ export const bloodBankService: BloodBankService = {
     const parsed = bloodBankProfileSchema.safeParse(input);
     if (!parsed.success) throw AppError.validation("Invalid input");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("update_own_blood_bank_profile", {
       p_name: parsed.data.name,
       p_phone: parsed.data.contactPhone,
       p_address: parsed.data.address,
       p_lat: parsed.data.location.latitude,
       p_lng: parsed.data.location.longitude,
-      p_emergency_hours: parsed.data.emergencyHours ?? null,
+      p_emergency_hours: parsed.data.emergencyHours ?? undefined,
     });
     if (error) throw mapOrgRpcError(error);
 
@@ -160,7 +160,7 @@ export const bloodBankService: BloodBankService = {
 
   async submitVerification() {
     await requireRole("BLOOD_BANK");
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("submit_own_blood_bank_verification");
     if (error) throw mapOrgRpcError(error);
 

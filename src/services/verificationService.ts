@@ -174,7 +174,8 @@ export const verificationService: VerificationService = {
   async submitDonorVerification() {
     const donorUser = await requireRole("DONOR");
 
-    const { data: donor, error: donorError } = await createClient()
+    const supabase = await createClient();
+    const { data: donor, error: donorError } = await supabase
       .from("donor_profiles")
       .select("id, verification_status")
       .eq("user_id", donorUser.id)
@@ -185,7 +186,6 @@ export const verificationService: VerificationService = {
 
     const oldStatus = donor.verification_status as VerificationStatus;
 
-    const supabase = createClient();
     const { error } = await supabase.rpc("submit_own_donor_verification");
     if (error) {
       const message = error.message ?? "";
@@ -222,7 +222,8 @@ export const verificationService: VerificationService = {
 
     if (error) throw AppError.server(error);
 
-    const donors = (donorRows as any[] | null) ?? [];
+    const donors = donorRows ?? [];
+    if (donors.length === 0) return [];
     const userIds = [...new Set(donors.map((d) => d.user_id).filter(Boolean))];
 
     const { data: profileRows, error: profileError } = await admin
@@ -231,11 +232,7 @@ export const verificationService: VerificationService = {
       .in("id", userIds);
     if (profileError) throw AppError.server(profileError);
 
-    const profileMap = new Map<string, string>(
-      (((profileRows as any[] | null) ?? []).map((p) => [p.id, p.full_name])) as Array<
-        [string, string]
-      >
-    );
+    const profileMap = new Map((profileRows ?? []).map((profile) => [profile.id, profile.full_name]));
 
     return donors.map((row) => {
       const availabilityRaw = row.donor_availability;
@@ -244,13 +241,13 @@ export const verificationService: VerificationService = {
       return {
         donorId: row.id,
         donorName: profileMap.get(row.user_id) ?? "Donor",
-        bloodGroup: row.blood_group as BloodGroup,
-        lastDonationDate: row.last_donation_date as string | null,
+        bloodGroup: row.blood_group,
+        lastDonationDate: row.last_donation_date,
         isAvailable: Boolean(availability?.is_available),
         isAvailableAtNight: Boolean(availability?.is_available_at_night),
         locationSummary: donorLocationSummaryFromRow(row.location),
-        verificationStatus: row.verification_status as VerificationStatus,
-        updatedAt: row.updated_at as string,
+        verificationStatus: row.verification_status,
+        updatedAt: row.updated_at,
       } satisfies PendingDonor;
     });
   },

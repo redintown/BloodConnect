@@ -89,17 +89,17 @@ describe("Phase 10B P10B-09 / P10B-10 indexes", () => {
 });
 
 describe("Phase 10B P10B-11 / P10B-12 / P10B-13 production config", () => {
-  it("wires vercel cron every 5 minutes", () => {
-    const vercel = read("vercel.json");
-    expect(vercel).toContain("/api/cron/escalate");
-    expect(vercel).toContain("*/5 * * * *");
+  it("keeps native cron disabled on Hobby and blocks only the stabilization branch from automatic deployment", () => {
+    const vercel = JSON.parse(read("vercel.json"));
+    expect(vercel).not.toHaveProperty("crons");
+    expect(vercel.git.deploymentEnabled).toEqual({ "chore/phase-0-stabilization": false });
   });
 
   it("isolates per-request cron failures and sets maxDuration", () => {
     const escalation = read("src/services/escalationService.ts");
     const route = read("src/app/api/cron/escalate/route.ts");
     expect(escalation).toContain("failed += 1");
-    expect(escalation).toContain("processDueEscalations item failed");
+    expect(route).toContain("partial_failure");
     expect(route).toContain("maxDuration");
     expect(route).toContain("handleEscalationCron");
   });

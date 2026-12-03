@@ -432,7 +432,7 @@ describe("Phase 11C — Step 1 auth UI and existing behaviour untouched", () => 
     const layout = read("src/app/(auth)/layout.tsx");
     expect(layout).toContain('id="main-content"');
     expect(layout).toContain("<BrandLogo");
-    expect(read("src/app/(auth)/login/page.tsx")).toContain("<LoginForm next={searchParams.next} />");
+    expect(read("src/app/(auth)/login/page.tsx")).toContain("<LoginForm next={next} />");
     expect(read("src/app/(auth)/register/page.tsx")).toContain("<RegisterForm />");
     expect(read("src/components/forms/LoginForm.tsx")).toContain(
       "await loginAction(parsed.data, next)"

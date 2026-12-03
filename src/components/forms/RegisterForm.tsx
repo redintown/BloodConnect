@@ -11,17 +11,16 @@ import { cn } from "@/lib/utils/cn";
 
 /**
  * Registration form. Presentation only — the fields, `registerSchema`
- * validation, the `registerAction` server action, its redirect and its
- * anti-enumeration confirmation message are unchanged from Phase 10.
+ * validation and anti-enumeration confirmation message are shared with the
+ * existing registration action.
  *
- * Role options come from SELF_ASSIGNABLE_ROLES, so ADMIN stays unselectable
- * by construction rather than by a UI filter.
+ * Role options describe which onboarding path the applicant wants to use.
  */
 const ROLE_DESCRIPTIONS: Record<SelfAssignableRole, string> = {
   REQUESTER: "Request blood for a patient.",
   DONOR: "Donate blood and respond to requests.",
-  HOSPITAL: "Manage a hospital's requests and stock.",
-  BLOOD_BANK: "Manage a blood bank's stock and requests.",
+  HOSPITAL: "Apply for hospital access after signing in.",
+  BLOOD_BANK: "Apply for blood bank access after signing in.",
 };
 
 export function RegisterForm() {

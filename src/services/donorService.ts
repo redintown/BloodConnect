@@ -24,7 +24,6 @@ interface DonorProfileRow {
   user_id: string;
   blood_group: BloodGroup;
   last_donation_date: string | null;
-  is_eligible: boolean;
   verification_status: VerificationStatus;
   rejection_reason: string | null;
   donor_availability:
@@ -88,7 +87,7 @@ function coerceAvailability(isAvailable: boolean, isAvailableAtNight: boolean) {
 }
 
 async function readOwnLocation(): Promise<Coordinates | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.rpc("own_donor_location");
   if (error) throw AppError.server(error);
   const row = Array.isArray(data) ? data[0] : data;
@@ -96,10 +95,10 @@ async function readOwnLocation(): Promise<Coordinates | null> {
 }
 
 async function writeOwnLocation(location: Coordinates | null | undefined): Promise<void> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { error } = await supabase.rpc("set_own_donor_location", {
-    p_lat: location?.latitude ?? null,
-    p_lng: location?.longitude ?? null,
+    p_lat: location?.latitude,
+    p_lng: location?.longitude,
   });
   if (error) throw AppError.server(error);
 }
@@ -108,7 +107,7 @@ async function ensureAvailabilityRow(
   donorId: string,
   values?: { isAvailable: boolean; isAvailableAtNight: boolean }
 ): Promise<void> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data: existing, error: readError } = await supabase
     .from("donor_availability")
     .select("id")
@@ -143,11 +142,11 @@ async function ensureAvailabilityRow(
 }
 
 async function loadOwnRow(userId: string): Promise<DonorProfileRow | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("donor_profiles")
     .select(
-      "id, user_id, blood_group, last_donation_date, is_eligible, verification_status, rejection_reason, donor_availability(is_available, is_available_at_night, emergency_response_enabled, emergency_radius_km)"
+      "id, user_id, blood_group, last_donation_date, verification_status, rejection_reason, donor_availability(is_available, is_available_at_night, emergency_response_enabled, emergency_radius_km)"
     )
     .eq("user_id", userId)
     .maybeSingle();
@@ -163,7 +162,7 @@ async function toOwnProfile(row: DonorProfileRow): Promise<DonorProfile> {
     userId: row.user_id,
     bloodGroup: row.blood_group,
     lastDonationDate: row.last_donation_date,
-    isEligible: row.is_eligible,
+    isEligible: isEligibleFromLastDonation(row.last_donation_date),
     verificationStatus: row.verification_status,
     rejectionReason: row.rejection_reason,
     location: await readOwnLocation(),
@@ -191,7 +190,7 @@ export const donorService: DonorService = {
     }
 
     const lastDonationDate = parsed.data.lastDonationDate ?? null;
-    const supabase = createClient();
+    const supabase = await createClient();
     const { data, error } = await supabase
       .from("donor_profiles")
       .upsert(
@@ -199,11 +198,10 @@ export const donorService: DonorService = {
           user_id: userId,
           blood_group: parsed.data.bloodGroup,
           last_donation_date: lastDonationDate,
-          is_eligible: isEligibleFromLastDonation(lastDonationDate),
         },
         { onConflict: "user_id" }
       )
-      .select("id, user_id, blood_group, last_donation_date, is_eligible, verification_status")
+      .select("id")
       .single();
 
     if (error || !data) throw AppError.server(error);
@@ -254,7 +252,7 @@ export const donorService: DonorService = {
 
     await ensureAvailabilityRow(row.id);
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase
       .from("donor_availability")
       .update({
@@ -272,7 +270,7 @@ export const donorService: DonorService = {
     const row = await loadOwnRow(userId);
     if (!row) return [];
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { data, error } = await supabase
       .from("donations")
       .select("id, donated_at, quantity_ml, notes")

@@ -11,6 +11,8 @@ import { STATUS_LABELS, type BloodRequestStatus, type RequestUrgency } from "@/l
 import { canRequesterConfirmDonation, canRunMatching } from "@/lib/requests/statusRules";
 import { requireAuth } from "@/services/authService";
 import { bloodRequestService } from "@/services/bloodRequestService";
+import { listCoordinationReviewRequests } from "@/services/matchResponseService";
+import { Alert } from "@/components/ui/Alert";
 import type { BloodRequest } from "@/types/domain";
 import { cn } from "@/lib/utils/cn";
 
@@ -156,6 +158,9 @@ export default async function RequestsPage() {
   const attention = pickAttentionRequest(requests);
   const openCount = requests.filter((r) => OPEN_STATUSES.has(r.status)).length;
   const { active, completed, past } = groupRequests(requests);
+  const coordinationReviews = await listCoordinationReviewRequests(
+    requests.filter((request) => request.status === "DONOR_ON_THE_WAY").map((request) => request.id)
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -175,6 +180,17 @@ export default async function RequestsPage() {
         }
       />
 
+      {coordinationReviews.length > 0 && (
+        <Alert variant="warning" title="Donor coordination needs confirmation">
+          <ul className="flex flex-wrap gap-3">
+            {coordinationReviews.map((requestId) => (
+              <li key={requestId}>
+                <Link href={`/requests/${requestId}`} className="underline">Review request {requestId.substring(0, 8)}</Link>
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
       <section aria-labelledby="attention-heading" className="flex flex-col gap-3">
         <SectionHeader
           id="attention-heading"

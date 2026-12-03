@@ -49,10 +49,11 @@ export function DonorMatchPopup({ matches }: { matches: DonorInboxMatch[] }) {
   const router = useRouter();
   const prioritized = useMemo(() => sortDonorMatchesByPopupPriority(matches), [matches]);
   /** After "Maybe later", keep closed for this page mount only (no DB write). */
-  const dismissedThisVisit = useRef(false);
+  const [dismissedThisVisit, setDismissedThisVisit] = useState(false);
   const markedRead = useRef(new Set<string>());
 
   const [queue, setQueue] = useState(prioritized);
+  const [previousPrioritized, setPreviousPrioritized] = useState(prioritized);
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(() => prioritized.length > 0);
   const [phase, setPhase] = useState<LocalPhase>("actionable");
@@ -60,15 +61,15 @@ export function DonorMatchPopup({ matches }: { matches: DonorInboxMatch[] }) {
   const [loading, setLoading] = useState<"accept" | "decline" | "way" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Do not clobber the post-accept follow-up when the server list refreshes.
-    if (phase !== "actionable") return;
+  // Refresh the actionable queue while preserving the post-accept follow-up.
+  if (phase === "actionable" && previousPrioritized !== prioritized) {
+    setPreviousPrioritized(prioritized);
     setQueue(prioritized);
     setIndex(0);
     // Re-open only when still actionable and donor has not chosen Maybe later this visit.
-    setOpen(!dismissedThisVisit.current && prioritized.length > 0);
+    setOpen(!dismissedThisVisit && prioritized.length > 0);
     setError(null);
-  }, [prioritized, phase]);
+  }
 
   const current =
     phase === "actionable"
@@ -89,7 +90,7 @@ export function DonorMatchPopup({ matches }: { matches: DonorInboxMatch[] }) {
 
   function dismiss() {
     // Presentation only — does not decline or change match status.
-    dismissedThisVisit.current = true;
+    setDismissedThisVisit(true);
     setOpen(false);
     setError(null);
     setLoading(null);

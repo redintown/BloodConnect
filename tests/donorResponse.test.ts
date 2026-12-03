@@ -158,6 +158,7 @@ describe("donation schema", () => {
 describe("contact privacy contract", () => {
   it("AcceptedMatchContact never includes donor coordinates", () => {
     const contact: AcceptedMatchContact = {
+      reviewRequired: false,
       matchId: "m1",
       bloodRequestId: "r1",
       requestStatus: "DONOR_ACCEPTED",

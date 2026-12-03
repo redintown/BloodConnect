@@ -6,11 +6,13 @@ import {
   acceptMatchAction,
   declineMatchAction,
   markOnTheWayAction,
+  withdrawDonorMatchAction,
 } from "@/app/(donor)/actions";
 import { BloodGroupBadge } from "@/components/ui/BloodGroupBadge";
 import { DistanceBadge } from "@/components/ui/DistanceBadge";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { StatusChip, MATCH_STATUS_LABELS } from "@/components/ui/StatusChip";
 import { Icon } from "@/components/ui/Icon";
 import {
@@ -59,6 +61,8 @@ export function DonorMatchActions({
   const [loading, setLoading] = useState<"accept" | "decline" | "way" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   const respondable =
     canDonorRespond(item.matchStatus) && item.request.status === "MATCHING";
@@ -66,6 +70,23 @@ export function DonorMatchActions({
   const isEmergency = item.request.isEmergency;
   const statusLabel = donorFacingStatusLabel(item);
   const requestContact = contact?.request;
+  const canWithdraw = item.matchStatus === "ACCEPTED"
+    && (item.request.status === "DONOR_ACCEPTED" || item.request.status === "DONOR_ON_THE_WAY");
+
+  async function withdraw() {
+    if (loading || withdrawing) return;
+    setWithdrawing(true);
+    setError(null);
+    const result = await withdrawDonorMatchAction(item.matchId);
+    setWithdrawing(false);
+    if ("error" in result) {
+      setError(result.error);
+      return;
+    }
+    setWithdrawOpen(false);
+    setSuccess("The requester has been informed.");
+    router.refresh();
+  }
 
   async function run(kind: "accept" | "decline" | "way") {
     if (loading !== null) return;
@@ -217,6 +238,26 @@ export function DonorMatchActions({
         </p>
       )}
 
+      {canWithdraw && (
+        <>
+          <Button type="button" variant="secondary" disabled={loading !== null || withdrawing}
+            onClick={() => setWithdrawOpen(true)}>
+            Withdraw from this request
+          </Button>
+          <ConfirmDialog
+            open={withdrawOpen}
+            onClose={() => { if (!withdrawing) setWithdrawOpen(false); }}
+            onConfirm={() => void withdraw()}
+            title="Withdraw from this request?"
+            description="Continue if you have confirmed that this donation has not happened and you will be unable to donate for this request."
+            confirmLabel="Withdraw"
+            cancelLabel="Keep my match"
+            tone="destructive"
+            loading={withdrawing}
+          />
+        </>
+      )}
+
       {item.matchStatus === "ACCEPTED" && item.request.status === "COMPLETED" && (
         <p className="text-body text-success">Donation confirmed. Thank you.</p>
       )}
@@ -227,7 +268,7 @@ export function DonorMatchActions({
 
       {item.matchStatus === "EXPIRED" && (
         <p className="text-body text-text-secondary">
-          Another donor was accepted for this request.
+          This match has closed.
         </p>
       )}
 

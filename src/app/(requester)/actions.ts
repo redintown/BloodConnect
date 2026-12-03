@@ -7,6 +7,7 @@ import { requireAuth } from "@/services/authService";
 import { bloodRequestService } from "@/services/bloodRequestService";
 import { runMatchingWithNotifications } from "@/services/requestMatchOrchestrator";
 import { createBloodRequestSchema } from "@/schemas/bloodRequest.schema";
+import { recoverDonorMatch } from "@/services/matchResponseService";
 
 function actionError(error: unknown): { error: string } {
   if (error instanceof AppError) return { error: error.userMessage };
@@ -119,11 +120,12 @@ export async function findMatchingDonorsAction(
 }
 
 export async function confirmDonationReceivedAction(
-  requestId: string
+  requestId: string,
+  matchId: string
 ): Promise<{ error: string } | { ok: true }> {
   try {
     const user = await requireAuth();
-    await bloodRequestService.markCompleted(requestId, user.id);
+    await bloodRequestService.markCompleted(requestId, user.id, matchId);
   } catch (error) {
     return actionError(error);
   }
@@ -131,6 +133,17 @@ export async function confirmDonationReceivedAction(
   revalidateRequesterPaths(requestId);
   revalidatePath("/donor/history");
   revalidatePath("/donor/requests");
+  return { ok: true };
+}
+
+export async function confirmDonorRecoveryAction(matchId: string): Promise<{ error: string } | { ok: true }> {
+  try {
+    await recoverDonorMatch(matchId, "CONFIRM_NO_DONATION");
+  } catch (error) {
+    return actionError(error);
+  }
+  revalidateRequesterPaths();
+  revalidatePath("/requests/[id]", "page");
   return { ok: true };
 }
 

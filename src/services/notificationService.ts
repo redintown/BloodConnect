@@ -43,7 +43,7 @@ const notifySchema = z.object({
   kind: z.enum(NOTIFICATION_KINDS).optional(),
   title: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(1000),
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 
 export interface NotificationService {
@@ -159,7 +159,7 @@ export const notificationService: NotificationService = {
     const user = await requireAuth();
     if (user.id !== userId) throw AppError.unauthorized("Unauthorized");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     let query = supabase
       .from("notifications")
       .select(
@@ -186,7 +186,7 @@ export const notificationService: NotificationService = {
       throw AppError.validation("Invalid input");
     }
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("mark_own_notification_read", {
       p_notification_id: notificationId,
     });

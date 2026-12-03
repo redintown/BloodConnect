@@ -1,0 +1,80 @@
+
+name: BloodConnect CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      BLOODCONNECT_ENV: production
+      NEXT_PUBLIC_SITE_URL: https://bloodconnect.example
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: fixture-anon
+      SUPABASE_SERVICE_ROLE_KEY: fixture-service
+      CRON_SECRET: fixture-cron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:db
+      - run: npm run db:types -- --check
+
+  native-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_PASSWORD: local-fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: local-fixture
+      PGDATABASE: bloodconnect_phase0_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: PGDATABASE=postgres psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE bloodconnect_phase0_test TEMPLATE template0'
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+      - run: npm run test:db:native
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}

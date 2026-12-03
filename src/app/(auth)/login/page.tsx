@@ -8,14 +8,16 @@ import { getCurrentUser, getCurrentUserRoles } from "@/services/authService";
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({
-  searchParams,
+  searchParams: query,
 }: {
-  searchParams: { next?: string };
+  searchParams: Promise<{ next?: string | string[] }>;
 }) {
+  const { next: requestedPath } = await query;
+  const next = typeof requestedPath === "string" ? requestedPath : undefined;
   const user = await getCurrentUser();
   if (user) {
     const roles = await getCurrentUserRoles();
-    redirect(getSafeRedirectPath(searchParams.next, landingRouteForRoles(roles)));
+    redirect(getSafeRedirectPath(next, landingRouteForRoles(roles)));
   }
 
   // The brand lock-up and `main` landmark come from the (auth) layout.
@@ -26,7 +28,7 @@ export default async function LoginPage({
         <p className="text-body text-text-secondary">Sign in to your BloodConnect account.</p>
       </header>
 
-      <LoginForm next={searchParams.next} />
+      <LoginForm next={next} />
 
       <p className="text-body text-text-secondary">
         Need an account?{" "}

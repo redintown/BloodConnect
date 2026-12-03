@@ -106,11 +106,15 @@ async function fetchCandidatesAtRadius(
 /**
  * Expanding radii 5→15→30 km; stop early at MAX candidates; never beyond 30 km.
  */
-async function collectCandidates(request: BloodRequest): Promise<ReturnType<typeof selectRankedCandidates>> {
+async function collectCandidates(
+  request: BloodRequest,
+  closedDonors?: ReadonlySet<string>
+): Promise<ReturnType<typeof selectRankedCandidates>> {
   const byRadius = new Map<number, MatchCandidateRow[]>();
 
   for (const radius of MATCH_SEARCH_RADII_METERS) {
-    const rows = await fetchCandidatesAtRadius(request, radius);
+    const rows = (await fetchCandidatesAtRadius(request, radius))
+      .filter((candidate) => !closedDonors?.has(candidate.donorId));
     byRadius.set(radius, rows);
     const unique = new Set<string>();
     for (const list of byRadius.values()) {
@@ -183,7 +187,6 @@ async function persistMatches(
         .update({
           score: candidate.score,
           distance_meters: candidate.distanceMeters,
-          status: INITIAL_MATCH_STATUS,
         })
         .eq("id", prior.id)
         .eq("blood_request_id", requestId)
@@ -231,8 +234,17 @@ export const matchingService: MatchingService = {
     if (!canRunMatching(request.status)) {
       throw AppError.conflict("This request cannot be matched in its current status.");
     }
+    if (request.expiresAt && new Date(request.expiresAt).getTime() <= Date.now()) {
+      throw AppError.conflict("This request has expired.");
+    }
 
-    const ranked = await collectCandidates(request);
+    const { data: previous, error } = await createAdminClient()
+      .from("blood_request_matches")
+      .select("donor_id")
+      .eq("blood_request_id", requestId)
+      .in("status", ["ACCEPTED", "DECLINED", "EXPIRED"]);
+    if (error) throw AppError.server(error);
+    const ranked = await collectCandidates(request, new Set(previous?.map((match) => match.donor_id)));
     await persistMatches(requestId, ranked);
 
     if (ranked.length > 0) {

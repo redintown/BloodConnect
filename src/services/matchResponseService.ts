@@ -1,7 +1,8 @@
 import "server-only";
+import { z } from "zod";
 import { AppError } from "@/lib/errors/AppError";
 import { requireAuth, requireRole } from "@/services/authService";
-import { createAdminClient } from "@/lib/supabase/server";
+import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { bloodRequestService } from "@/services/bloodRequestService";
 import { mapDonorResponseRpcError } from "@/lib/matches/responseRules";
 import { toCoarseDistanceBandKm } from "@/lib/matching/distancePrivacy";
@@ -24,6 +25,32 @@ export interface MatchResponseService {
   declineMatch(matchId: string, userId: string): Promise<void>;
   markOnTheWay(matchId: string, userId: string): Promise<void>;
   getAcceptedMatchContact(matchId: string, viewerUserId: string): Promise<AcceptedMatchContact>;
+}
+
+export async function recoverDonorMatch(matchId: string, mode: "WITHDRAW" | "CONFIRM_NO_DONATION") {
+  if (!z.string().uuid().safeParse(matchId).success) throw AppError.validation("Invalid match.");
+  const actor = mode === "WITHDRAW" ? await requireRole("DONOR") : await requireAuth();
+  const { data, error } = await createAdminClient().rpc("recover_donor_coordination", {
+    p_match_id: matchId,
+    p_actor_id: actor.id,
+    p_mode: mode,
+  });
+  if (error) throw mapDonorResponseRpcError(error);
+  if (data === "UNCHANGED" && mode === "CONFIRM_NO_DONATION") {
+    throw AppError.conflict("This donor match is no longer awaiting review.");
+  }
+}
+
+export async function listCoordinationReviewRequests(requestIds: string[]): Promise<string[]> {
+  if (requestIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("blood_request_matches")
+    .select("blood_request_id")
+    .in("blood_request_id", requestIds)
+    .eq("status", "ACCEPTED")
+    .not("coordination_review_at", "is", null);
+  if (error) throw AppError.server(error);
+  return (data ?? []).map((match) => match.blood_request_id);
 }
 
 async function resolveOwnDonorId(userId: string): Promise<string> {
@@ -149,28 +176,6 @@ export const matchResponseService: MatchResponseService = {
     if (user.id !== userId) throw AppError.unauthorized("Unauthorized");
     await bloodRequestService.markDonorAccepted(matchId, userId);
 
-    // Phase 7: donor acceptance wins — stop any open escalation.
-    // On failure, force-reconcile so OPEN does not linger on a terminal request.
-    try {
-      const admin = createAdminClient();
-      const { data: match } = await admin
-        .from("blood_request_matches")
-        .select("blood_request_id")
-        .eq("id", matchId)
-        .maybeSingle();
-      const requestId = (match as { blood_request_id: string } | null)?.blood_request_id;
-      if (requestId) {
-        const { escalationService } = await import("@/services/escalationService");
-        try {
-          await escalationService.resolveEscalation(requestId, "DONOR_ACCEPTED");
-        } catch (error) {
-          console.error("[matchResponseService] resolveEscalation after accept failed", error);
-          await escalationService.reconcileTerminalEscalations([requestId]);
-        }
-      }
-    } catch (error) {
-      console.error("[matchResponseService] escalation close after accept failed", error);
-    }
   },
 
   async declineMatch(matchId, userId) {
@@ -196,111 +201,40 @@ export const matchResponseService: MatchResponseService = {
     const user = await requireAuth();
     if (user.id !== viewerUserId) throw AppError.unauthorized("Unauthorized");
 
-    const admin = createAdminClient();
-    const { data: match, error } = await admin
-      .from("blood_request_matches")
-      .select("id, blood_request_id, donor_id, status, distance_meters")
-      .eq("id", matchId)
-      .maybeSingle();
-
+    const { data, error } = await createAdminClient().rpc("get_active_donor_coordination_contact", {
+      p_match_id: matchId,
+      p_viewer_id: viewerUserId,
+    }).maybeSingle();
     if (error) throw AppError.server(error);
-    if (!match) throw AppError.notFound("Match not found.");
-
-    const matchRow = match as {
-      id: string;
-      blood_request_id: string;
-      donor_id: string;
-      status: string;
-      distance_meters: number | null;
-    };
-
-    if (matchRow.status !== "ACCEPTED") {
-      throw AppError.unauthorized("Contact is only available after a donor accepts.");
-    }
-
-    const { data: request, error: requestError } = await admin
-      .from("blood_requests")
-      .select(
-        "id, requester_id, blood_group, quantity_units, urgency, hospital_name_freeform, contact_name, contact_phone, status, notes, required_by"
-      )
-      .eq("id", matchRow.blood_request_id)
-      .maybeSingle();
-
-    if (requestError) throw AppError.server(requestError);
-    if (!request) throw AppError.notFound("Request not found.");
-
-    const requestRow = request as {
-      id: string;
-      requester_id: string;
-      blood_group: BloodGroup;
-      quantity_units: number;
-      urgency: RequestUrgency;
-      hospital_name_freeform: string | null;
-      contact_name: string;
-      contact_phone: string;
-      status: BloodRequestStatus;
-      notes: string | null;
-      required_by: string | null;
-    };
-
-    const { data: donor, error: donorError } = await admin
-      .from("donor_profiles")
-      .select("id, user_id, blood_group")
-      .eq("id", matchRow.donor_id)
-      .maybeSingle();
-
-    if (donorError) throw AppError.server(donorError);
-    if (!donor) throw AppError.notFound("Donor not found.");
-
-    const donorRow = donor as { id: string; user_id: string; blood_group: BloodGroup };
-
-    const isRequester = requestRow.requester_id === viewerUserId;
-    const isAcceptedDonor = donorRow.user_id === viewerUserId;
-    if (!isRequester && !isAcceptedDonor) {
-      throw AppError.unauthorized("You don't have permission to view this contact.");
-    }
-
-    const { data: donorProfile, error: profileError } = await admin
-      .from("profiles")
-      .select("full_name, phone")
-      .eq("id", donorRow.user_id)
-      .maybeSingle();
-
-    if (profileError) throw AppError.server(profileError);
-    const profileRow = (donorProfile as { full_name: string; phone: string | null } | null) ?? null;
+    if (!data) throw AppError.unauthorized("Contact is available during active donor coordination.");
 
     const contact: AcceptedMatchContact = {
-      matchId: matchRow.id,
-      bloodRequestId: requestRow.id,
-      requestStatus: requestRow.status,
+      matchId,
+      bloodRequestId: data.request_id,
+      requestStatus: data.request_status,
       matchStatus: "ACCEPTED",
+      reviewRequired: data.review_required,
     };
 
-    if (isRequester) {
+    if (data.viewer_is_requester) {
       contact.donor = {
-        name: profileRow?.full_name ?? "Donor",
-        phone: profileRow?.phone ?? null,
-        bloodGroup: donorRow.blood_group,
-        distanceKm:
-          matchRow.distance_meters != null
-            ? toCoarseDistanceBandKm(Number(matchRow.distance_meters))
-            : null,
+        name: data.donor_name ?? "Donor",
+        phone: data.donor_phone,
+        bloodGroup: data.donor_blood_group,
+        distanceKm: data.distance_meters == null ? null : toCoarseDistanceBandKm(data.distance_meters),
       };
-    }
-
-    if (isAcceptedDonor) {
+    } else {
       contact.request = {
-        contactName: requestRow.contact_name,
-        contactPhone: requestRow.contact_phone,
-        hospitalNameFreeform: requestRow.hospital_name_freeform,
-        bloodGroup: requestRow.blood_group,
-        quantityUnits: requestRow.quantity_units,
-        urgency: requestRow.urgency,
-        requiredBy: requestRow.required_by,
-        notes: requestRow.notes,
+        contactName: data.contact_name,
+        contactPhone: data.contact_phone,
+        hospitalNameFreeform: data.hospital_name,
+        bloodGroup: data.blood_group,
+        quantityUnits: data.quantity_units,
+        urgency: data.urgency,
+        requiredBy: data.required_by,
+        notes: data.notes,
       };
     }
-
     return contact;
   },
 };

@@ -103,7 +103,7 @@ async function resolveOwnOrg(
 }
 
 async function loadOwnRows(organizationType: OrganizationType, ownerId: string): Promise<InventoryRow[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const column = organizationType === "HOSPITAL" ? "hospital_id" : "blood_bank_id";
   const { data, error } = await supabase
     .from("blood_inventory")
@@ -141,12 +141,12 @@ export const inventoryService: InventoryService = {
     const parsed = adjustInventorySchema.safeParse(input);
     if (!parsed.success) throw AppError.validation("Invalid input");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { data, error } = await supabase.rpc("adjust_own_inventory", {
       p_organization_type: organizationType,
       p_blood_group: parsed.data.bloodGroup,
       p_delta: parsed.data.delta,
-      p_reason: parsed.data.reason ?? null,
+      p_reason: parsed.data.reason ?? undefined,
     });
 
     if (error) throw mapInventoryRpcError(error);

@@ -51,14 +51,6 @@ interface MatchStatusRow {
   created_at: string;
 }
 
-interface OrgRpcRow {
-  organization_type: OrganizationType;
-  organization_id: string;
-  user_id: string;
-  name: string;
-  distance_meters: number;
-}
-
 interface EventRow {
   id: string;
   blood_request_id: string;
@@ -86,11 +78,16 @@ export interface EscalationService {
     requestId: string,
     options?: { manual?: boolean; actorUserId?: string }
   ): Promise<EmergencyEvent | null>;
-  processDueEscalations(): Promise<{
+  processDueEscalations(leaseHolder: string, stopAt: number): Promise<{
     processed: number;
     escalated: number;
     reconciled: number;
     failed: number;
+    deferred: number;
+    expired: number;
+    reopened: number;
+    recoveryExpired: number;
+    reviewAlerts: number;
   }>;
   resolveEscalation(requestId: string, reason: string): Promise<void>;
   cancelEscalation(requestId: string, reason: string): Promise<void>;
@@ -265,37 +262,11 @@ async function reconcileTerminalEscalations(
   admin: ReturnType<typeof createAdminClient>,
   requestIds?: string[]
 ): Promise<number> {
-  let query = admin
-    .from("emergency_events")
-    .select("id, blood_request_id")
-    .eq("status", "OPEN")
-    .in("level", ["BLOOD_BANKS_HOSPITALS", "ADMIN_INTERVENTION"]);
-
-  if (requestIds && requestIds.length > 0) {
-    query = query.in("blood_request_id", requestIds);
-  }
-
-  const { data, error } = await query;
+  const { data, error } = await admin.rpc("reconcile_closed_request_escalations", {
+    p_request_ids: requestIds?.length ? requestIds : undefined,
+  });
   if (error) throw AppError.server(error);
-
-  const rows = (data as { id: string; blood_request_id: string }[] | null) ?? [];
-  let closed = 0;
-  for (const row of rows) {
-    const request = await loadRequest(admin, row.blood_request_id);
-    if (!request) continue;
-    if (!isRequestTerminalForEscalation(request.status)) continue;
-    const reason =
-      request.status === "DONOR_ACCEPTED" || request.status === "DONOR_ON_THE_WAY"
-        ? "DONOR_ACCEPTED"
-        : request.status === "COMPLETED"
-          ? "REQUEST_COMPLETED"
-          : request.status === "CANCELLED"
-            ? "REQUEST_CANCELLED"
-            : "REQUEST_EXPIRED";
-    await closeActiveEscalation(admin, row.blood_request_id, "RESOLVED", reason);
-    closed += 1;
-  }
-  return closed;
+  return data ?? 0;
 }
 
 async function assertCanCloseEscalation(
@@ -318,115 +289,15 @@ async function createOrgEscalation(
   reason: EscalationReason,
   manual: boolean
 ): Promise<EmergencyEvent | null> {
-  // Re-check under fresh read (race: donor accept / cancel).
-  const fresh = await loadRequest(admin, request.id);
-  if (!fresh) return null;
-  if (!fresh.is_emergency) return null;
-  if (!isRequestOpenForEscalation(fresh.status)) return null;
-
-  const matches = await loadMatchStatuses(admin, request.id);
-  if (hasAcceptedDonorMatch(matches.map((m) => m.status))) return null;
-
-  const existing = await loadActiveEvent(admin, request.id);
-  if (existing) return existing;
-
-  const { data: orgs, error: orgError } = await admin.rpc("find_nearby_escalation_organizations", {
+  const { data, error } = await admin.rpc("publish_emergency_escalation", {
     p_request_id: request.id,
+    p_reason: reason,
+    p_manual: manual,
     p_radius_meters: ESCALATION_ORG_SEARCH_RADIUS_METERS,
-  });
-  if (orgError) throw AppError.server(orgError);
-
-  const orgRows = (orgs as OrgRpcRow[] | null) ?? [];
-
-  const { data: eventData, error: eventError } = await admin
-    .from("emergency_events")
-    .insert({
-      blood_request_id: request.id,
-      level: "BLOOD_BANKS_HOSPITALS",
-      status: "OPEN",
-      metadata: {
-        reason,
-        manual,
-        organizationCount: orgRows.length,
-      },
-      notes: null,
-    })
-    .select("id, blood_request_id, level, status, triggered_at, resolved_at, notes, metadata")
-    .single();
-
-  if (eventError) {
-    // Unique open-active index: concurrent create.
-    if (eventError.code === "23505") {
-      return loadActiveEvent(admin, request.id);
-    }
-    throw AppError.server(eventError);
-  }
-
-  const event = toEvent(eventData as EventRow);
-
-  // Final guard before fan-out.
-  const again = await loadRequest(admin, request.id);
-  if (
-    !again ||
-    !isRequestOpenForEscalation(again.status) ||
-    hasAcceptedDonorMatch((await loadMatchStatuses(admin, request.id)).map((m) => m.status))
-  ) {
-    await closeActiveEscalation(admin, request.id, "RESOLVED", "DONOR_OR_TERMINAL_BEFORE_NOTIFY");
-    return null;
-  }
-
-  for (const org of orgRows) {
-    const { data: target, error: targetError } = await admin
-      .from("emergency_event_targets")
-      .upsert(
-        {
-          emergency_event_id: event.id,
-          organization_type: org.organization_type,
-          organization_id: org.organization_id,
-          status: "PENDING",
-          distance_meters: org.distance_meters,
-        },
-        { onConflict: "emergency_event_id,organization_type,organization_id" }
-      )
-      .select("id")
-      .maybeSingle();
-
-    if (targetError) throw AppError.server(targetError);
-
-    await notificationService.notify(
-      {
-        recipientId: org.user_id,
-        bloodRequestId: request.id,
-        kind: "ESCALATION_ORG",
-        title: "Emergency blood request escalated",
-        body: `${BLOOD_GROUP_LABELS[request.blood_group as keyof typeof BLOOD_GROUP_LABELS] ?? request.blood_group} needed — organization escalation.`,
-        data: {
-          ...safeOrgPayload(request, org.distance_meters, "BLOOD_BANKS_HOSPITALS"),
-          targetId: (target as { id: string } | null)?.id ?? null,
-          organizationType: org.organization_type,
-          organizationId: org.organization_id,
-          organizationName: org.name,
-        },
-      },
-      "IN_APP"
-    );
-  }
-
-  await notifyRequester(
-    request,
-    "Request escalated",
-    orgRows.length > 0
-      ? `Your emergency request was escalated to ${orgRows.length} nearby hospital${orgRows.length === 1 ? "" : "s"}/blood bank${orgRows.length === 1 ? "" : "s"}.`
-      : "Your emergency request was escalated. No nearby verified organizations were found yet — an admin may follow up.",
-    {
-      escalationLevel: "BLOOD_BANKS_HOSPITALS",
-      organizationCount: orgRows.length,
-      reason,
-    }
-  );
-
-  // If no orgs, leave OPEN so admin follow-up can pick it up.
-  return event;
+    p_summary: safeOrgPayload(request, null, "BLOOD_BANKS_HOSPITALS"),
+  }).maybeSingle();
+  if (error) throw AppError.server(error);
+  return data ? toEvent(data as EventRow) : null;
 }
 
 async function promoteToAdmin(
@@ -434,69 +305,16 @@ async function promoteToAdmin(
   request: RequestEscalationRow,
   prior: EmergencyEvent
 ): Promise<EmergencyEvent | null> {
-  const fresh = await loadRequest(admin, request.id);
-  if (!fresh || !fresh.is_emergency || !isRequestOpenForEscalation(fresh.status)) {
-    return null;
-  }
-  const matches = await loadMatchStatuses(admin, request.id);
-  if (hasAcceptedDonorMatch(matches.map((m) => m.status))) {
-    await closeActiveEscalation(admin, request.id, "RESOLVED", "DONOR_ACCEPTED");
-    return null;
-  }
-
-  // Close org stage, open admin stage (one OPEN at a time).
-  await closeActiveEscalation(admin, request.id, "RESOLVED", "PROMOTED_TO_ADMIN");
-
-  const { data: eventData, error } = await admin
-    .from("emergency_events")
-    .insert({
-      blood_request_id: request.id,
-      level: "ADMIN_INTERVENTION",
-      status: "OPEN",
-      metadata: {
-        reason: "NO_RESPONSE",
-        priorEventId: prior.id,
-      },
-    })
-    .select("id, blood_request_id, level, status, triggered_at, resolved_at, notes, metadata")
-    .single();
-
-  if (error) {
-    if (error.code === "23505") return loadActiveEvent(admin, request.id);
-    throw AppError.server(error);
-  }
-
-  const event = toEvent(eventData as EventRow);
-
-  const { data: admins, error: adminError } = await admin
-    .from("user_roles")
-    .select("user_id")
-    .eq("role", "ADMIN");
-  if (adminError) throw AppError.server(adminError);
-
-  for (const row of (admins as { user_id: string }[] | null) ?? []) {
-    await notificationService.notify(
-      {
-        recipientId: row.user_id,
-        bloodRequestId: request.id,
-        kind: "ESCALATION_ADMIN",
-        title: "Admin escalation required",
-        body: `Emergency request ${request.id.slice(0, 8)} needs admin intervention.`,
-        data: safeOrgPayload(request, null, "ADMIN_INTERVENTION"),
-      },
-      "IN_APP"
-    );
-  }
-
-  await notifyRequester(
-    request,
-    "Admin reviewing your request",
-    "Nearby organizations have not resolved the emergency. An admin has been notified.",
-    { escalationLevel: "ADMIN_INTERVENTION" },
-    "ESCALATION_REQUESTER_ADMIN"
-  );
-
-  return event;
+  const { data, error } = await admin.rpc("publish_emergency_escalation", {
+    p_request_id: request.id,
+    p_reason: "NO_RESPONSE",
+    p_manual: false,
+    p_radius_meters: ESCALATION_ORG_SEARCH_RADIUS_METERS,
+    p_summary: safeOrgPayload(request, null, "ADMIN_INTERVENTION"),
+    p_prior_event_id: prior.id,
+  }).maybeSingle();
+  if (error) throw AppError.server(error);
+  return data ? toEvent(data as EventRow) : null;
 }
 
 export const escalationService: EscalationService = {
@@ -576,26 +394,18 @@ export const escalationService: EscalationService = {
     return createOrgEscalation(admin, request, reason, manual);
   },
 
-  async processDueEscalations() {
+  async processDueEscalations(leaseHolder, stopAt) {
     const admin = createAdminClient();
 
     // Expire overdue requests before escalation decisions (Phase 10C).
-    try {
-      const { bloodRequestService } = await import("@/services/bloodRequestService");
-      await bloodRequestService.expireOverdue();
-    } catch (expireError) {
-      console.error("[escalationService] expireOverdue failed", expireError);
-    }
+    const { bloodRequestService } = await import("@/services/bloodRequestService");
+    const expired = await bloodRequestService.expireOverdue();
+    const { data: recovery, error: recoveryError } = await admin.rpc("process_donor_coordination_inactivity").single();
+    if (recoveryError) throw AppError.server(recoveryError);
 
     const reconciled = await reconcileTerminalEscalations(admin);
 
-    const { data, error } = await admin
-      .from("blood_requests")
-      .select(
-        "id, requester_id, blood_group, quantity_units, urgency, required_by, hospital_name_freeform, status, created_at, updated_at, expires_at, is_emergency"
-      )
-      .eq("is_emergency", true)
-      .in("status", ["MATCHING", "NO_MATCH_FOUND"]);
+    const { data, error } = await admin.rpc("load_escalation_cron_batch", { p_holder: leaseHolder });
 
     if (error) throw AppError.server(error);
 
@@ -603,13 +413,15 @@ export const escalationService: EscalationService = {
     let processed = 0;
     let escalated = 0;
     let failed = 0;
+    let lastProcessed: string | undefined;
 
     for (const request of rows) {
+      if (Date.now() >= stopAt) break;
       processed += 1;
+      lastProcessed = request.id;
       try {
         const matches = await loadMatchStatuses(admin, request.id);
         if (hasAcceptedDonorMatch(matches.map((m) => m.status))) {
-          await closeActiveEscalation(admin, request.id, "RESOLVED", "DONOR_ACCEPTED");
           continue;
         }
 
@@ -651,19 +463,25 @@ export const escalationService: EscalationService = {
           const promoted = await promoteToAdmin(admin, request, active);
           if (promoted) escalated += 1;
         }
-      } catch (requestError) {
+      } catch {
         failed += 1;
-        console.error("[escalationService] processDueEscalations item failed", {
-          requestId: request.id,
-          error:
-            requestError instanceof Error
-              ? { name: requestError.name, message: requestError.message }
-              : "unknown",
-        });
       }
     }
 
-    return { processed, escalated, reconciled, failed };
+    if (lastProcessed) {
+      const { error: cursorError } = await admin.rpc("save_escalation_cron_cursor", {
+        p_holder: leaseHolder,
+        p_request_id: processed === rows.length && rows.length < 50 ? undefined : lastProcessed,
+      });
+      if (cursorError) throw AppError.server(cursorError);
+    }
+
+    return {
+      processed, escalated, reconciled, failed, expired, deferred: rows.length - processed,
+      reopened: recovery?.reopened ?? 0,
+      recoveryExpired: recovery?.expired ?? 0,
+      reviewAlerts: recovery?.reviewed ?? 0,
+    };
   },
 
   async resolveEscalation(requestId, reason) {
@@ -908,11 +726,11 @@ export const escalationService: EscalationService = {
   async respondAsOrganization(targetId, response, notes) {
     await requireAuth();
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("respond_to_escalation_target", {
       p_target_id: targetId,
       p_response: response,
-      p_notes: notes ?? null,
+      p_notes: notes ?? undefined,
     });
 
     if (error) {

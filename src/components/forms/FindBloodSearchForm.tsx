@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { BLOOD_GROUPS, BLOOD_GROUP_LABELS, type BloodGroup } from "@/lib/constants/bloodGroups";
@@ -77,15 +77,10 @@ export function FindBloodSearchForm() {
   const [loading, setLoading] = useState(false);
 
   const {
-    coordinates,
     loading: locating,
     error: locationError,
     request: requestLocation,
-  } = useGeolocation();
-
-  useEffect(() => {
-    if (coordinates) setLocation(coordinates);
-  }, [coordinates]);
+  } = useGeolocation(setLocation);
 
   async function runSearch() {
     // Guards a second submit while the action is already in flight.

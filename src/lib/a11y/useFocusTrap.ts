@@ -32,7 +32,7 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
  * migrated onto this foundation in a later sub-phase.
  */
 export function useFocusTrap(
-  containerRef: React.RefObject<HTMLElement>,
+  containerRef: React.RefObject<HTMLElement | null>,
   {
     active,
     onEscape,

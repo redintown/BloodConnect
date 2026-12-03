@@ -117,7 +117,8 @@ describe("Phase 11B — responsive foundation", () => {
   });
 
   it("loads one variable font with a system fallback", () => {
-    expect(layout).toContain('from "next/font/google"');
+    expect(layout).toContain('from "next/font/local"');
+    expect(layout).toContain("inter-latin-wght-normal.woff2");
     expect(layout).toContain('variable: "--font-sans"');
     expect(read("tailwind.config.ts")).toContain("var(--font-sans)");
   });

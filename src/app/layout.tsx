@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { siteConfig } from "@/config/site";
 import { AuthNav } from "@/components/ui/AuthNav";
@@ -9,8 +9,9 @@ import { SkipToContent } from "@/components/ui/SkipToContent";
  * One variable font for the whole app, exposed as --font-sans and consumed
  * by the Tailwind `sans` family (with a system fallback stack).
  */
-const inter = Inter({
-  subsets: ["latin"],
+const inter = localFont({
+  src: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  weight: "100 900",
   display: "swap",
   variable: "--font-sans",
 });

@@ -51,7 +51,7 @@ function mapOrgRpcError(error: { message?: string }): AppError {
 }
 
 async function readOwnLocation(): Promise<Coordinates | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.rpc("own_hospital_location");
   if (error) throw AppError.server(error);
   const row = Array.isArray(data) ? data[0] : data;
@@ -60,7 +60,7 @@ async function readOwnLocation(): Promise<Coordinates | null> {
 
 async function loadOwnRow(): Promise<HospitalRow | null> {
   const user = await requireRole("HOSPITAL");
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("hospitals")
     .select("id, name, phone, address, has_24h_emergency, verification_status, rejection_reason")
@@ -121,7 +121,7 @@ export const hospitalService: HospitalService = {
     const parsed = hospitalProfileSchema.safeParse(input);
     if (!parsed.success) throw AppError.validation("Invalid input");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("create_own_hospital_profile", {
       p_name: parsed.data.name,
       p_phone: parsed.data.contactPhone,
@@ -142,7 +142,7 @@ export const hospitalService: HospitalService = {
     const parsed = hospitalProfileSchema.safeParse(input);
     if (!parsed.success) throw AppError.validation("Invalid input");
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("update_own_hospital_profile", {
       p_name: parsed.data.name,
       p_phone: parsed.data.contactPhone,
@@ -160,7 +160,7 @@ export const hospitalService: HospitalService = {
 
   async submitVerification() {
     await requireRole("HOSPITAL");
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase.rpc("submit_own_hospital_verification");
     if (error) throw mapOrgRpcError(error);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils/cn";
 import { Icon } from "@/components/ui/Icon";
@@ -22,6 +22,10 @@ import { useFocusTrap } from "@/lib/a11y/useFocusTrap";
  *  - "center" → centered dialog at every size
  */
 export type ModalPlacement = "sheet" | "center";
+
+const subscribeToHydration = () => () => {};
+const hydrated = () => true;
+const serverSnapshot = () => false;
 
 export function Modal({
   open,
@@ -51,12 +55,10 @@ export function Modal({
   const rawId = useId();
   const titleId = `modal-title-${rawId}`;
   const descriptionId = `modal-description-${rawId}`;
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(subscribeToHydration, hydrated, serverSnapshot);
 
   useFocusTrap(panelRef, {
-    active: open,
+    active: mounted && open,
     onEscape: dismissible ? onClose : undefined,
   });
 

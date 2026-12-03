@@ -12,6 +12,7 @@ import { BloodRequestForm } from "@/components/forms/BloodRequestForm";
 import { CancelRequestButton } from "@/components/forms/CancelRequestButton";
 import { FindMatchingDonorsButton } from "@/components/forms/FindMatchingDonorsButton";
 import { ConfirmDonationButton } from "@/components/forms/ConfirmDonationButton";
+import { ConfirmDonorRecoveryButton } from "@/components/forms/ConfirmDonorRecoveryButton";
 import { EscalateNowButton } from "@/components/forms/EscalateNowButton";
 import { formatRequesterCanSupplyInventoryHint } from "@/lib/inventory/hints";
 import { BLOOD_GROUP_LABELS } from "@/lib/constants/bloodGroups";
@@ -63,11 +64,12 @@ export default async function RequestDetailPage({
   params,
   searchParams,
 }: {
-  params: { id: string };
-  searchParams?: { matched?: string; emergency?: string };
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ matched?: string | string[]; emergency?: string | string[] }>;
 }) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const user = await requireAuth();
-  const request = await bloodRequestService.getById(params.id);
+  const request = await bloodRequestService.getById(id);
   if (!request) notFound();
 
   const editable = canRequesterEdit(request.status);
@@ -77,12 +79,12 @@ export default async function RequestDetailPage({
   const matches = await matchingService.listMatchesForRequester(request.id, user.id);
   const accepted = matches.find((m) => m.matchStatus === "ACCEPTED");
 
-  const matchedParam = searchParams?.matched;
+  const matchedParam = typeof query.matched === "string" ? query.matched : undefined;
   const justMatchedCount =
     matchedParam != null && matchedParam !== "" && !Number.isNaN(Number(matchedParam))
       ? Number(matchedParam)
       : null;
-  const emergencyParam = searchParams?.emergency;
+  const emergencyParam = typeof query.emergency === "string" ? query.emergency : undefined;
   const justEmergencyCount =
     emergencyParam != null && emergencyParam !== "" && !Number.isNaN(Number(emergencyParam))
       ? Number(emergencyParam)
@@ -175,6 +177,12 @@ export default async function RequestDetailPage({
                 </dd>
               </div>
             )}
+            {!request.requiredBy && request.expiresAt && (
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-caption text-text-secondary">Request expires</dt>
+                <dd className="text-body-strong text-text">{new Date(request.expiresAt).toLocaleString()}</dd>
+              </div>
+            )}
             <div className="flex flex-col gap-0.5 sm:col-span-2">
               <dt className="text-caption text-text-secondary">Location</dt>
               <dd className="text-body-strong text-text">
@@ -189,7 +197,12 @@ export default async function RequestDetailPage({
 
           <p className="text-body text-text-secondary">{nextStep}</p>
 
-          {canConfirm && <ConfirmDonationButton requestId={request.id} />}
+          {canConfirm && acceptedContact && (
+            <ConfirmDonationButton requestId={request.id} matchId={acceptedContact.matchId} />
+          )}
+          {canConfirm && acceptedContact?.reviewRequired && (
+            <ConfirmDonorRecoveryButton matchId={acceptedContact.matchId} />
+          )}
 
           {request.status === "DONOR_ACCEPTED" && (
             <Alert variant="info">
