@@ -24,6 +24,13 @@ Baseline is Git `e61ec15` on the dedicated `chore/phase-0-stabilization` branch.
 3. Re-run the Node 22 suite against disposable services, review the CI YAML and stage the approved inventory. Record the local buildable checkpoint.
 4. Confirm Vercel branch behavior with the owner before requesting a hosted CI push. Obtain separate approval for staging, any pull request, credential rotation and production changes.
 
+## Workstream I · Deployment safeguard and hosted CI
+
+1. Compare the clean checkpoint and all migration Git objects with the Phase 0-H application commit.
+2. Add the exact stabilization-branch Vercel deployment rule and remove the native cadence that Hobby cannot run. Recheck cron route authentication, the repository configuration and all GitHub workflows.
+3. Verify the linked Vercel project roots and external hooks before applying conditional push authorization. After clearance, push only the stabilization ref and verify its remote SHA.
+4. Observe the GitHub Actions run for the pushed SHA and record job outcomes. Use read-only project discovery for staging and keep all deployment and migration approvals separate.
+
 The following records explain the approved policies, actual command results, remaining delivery gates and rollback steps.
 
 - [Decisions](DECISIONS.md)

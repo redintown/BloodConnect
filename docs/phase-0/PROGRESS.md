@@ -19,7 +19,7 @@ require owner review before production data changes.
 ## Workstreams
 
 - **A · BLOCKED on external security gates.** Baseline and remote comparison are documented. Environment files are ignored and the example file is preserved. Credentials from the reported archive are tracked for owner-led rotation.
-- **B · VERIFIED locally.** Restored the five-minute repository configuration. Added a bounded lease, cursor, structured logs and transactional escalation delivery. The built route processed authorized requests against disposable Supabase. Production schedule and independent heartbeat evidence remain blocked on dashboard confirmation.
+- **B · VERIFIED locally.** Added a bounded lease, cursor, structured logs and transactional escalation delivery. The built route processed authorized requests against disposable Supabase. Workstream I removed the earlier native five-minute declaration after the owner confirmed Hobby. Production scheduler selection and heartbeat evidence remain open.
 - **C · VERIFIED locally.** Signup ignores role metadata. Authenticated donor enrollment and Pending organization applications are available. Existing verified organization access, administrator approval and direct-mutation denial were exercised on disposable fixtures.
 - **D1 · VERIFIED locally.** Read-time 56-day interval is used by both matching RPCs and donor acceptance. Profile display uses the same UTC calendar-day threshold. Verification, availability, compatibility and emergency opt-in checks remain in force.
 - **D2 · VERIFIED locally.** Night matching uses a configurable IANA zone, with Asia/Dhaka for missing or invalid values. Tests cover midnight, boundary hours and a daylight saving transition.
@@ -28,6 +28,7 @@ require owner review before production data changes.
 - **F · IMPLEMENTED and locally exercised.** Database types regenerate from the migrated schema and are used by server, browser and middleware clients. GitHub Actions separates the application, embedded database and native concurrency checks. Hosted CI has yet to run for the candidate commit.
 - **G · VERIFIED locally.** Next.js 16.5.0 Active LTS, React 19.2.9, Zod 4.6.7 and the resolved Next.js PostCSS 8.5.23 passed the production audit. Async Next.js request APIs, the Supabase cookie proxy, form validation and ESLint were migrated. The build, smoke checks and all five formerly skipped legacy cases passed. The candidate is ready for owner review and staging approval. [Verification](VERIFICATION.md#workstream-g--dependency-security-remediation)
 - **H · VERIFIED locally, hosted CI BLOCKED.** Application candidate `4bedaf0cc2da4eb776805aa2716b2447b145972a` is committed on `chore/phase-0-stabilization`. The exact staged application tree and 21 reachable history commits had zero Gitleaks findings. The Node 22 verification and isolated build and smoke checks passed. Hosted CI awaits Vercel Git-link confirmation and explicit branch-push approval. Staging project identifiers and production cutover rehearsal remain open. [Release verification](VERIFICATION.md#workstream-h--release-candidate-verification)
+- **I · VERIFIED locally, push and hosted CI BLOCKED.** Candidate commit `2274710e0a1cb98fee7732cdeb77ebf0a9070d19` blocks automatic Vercel Git deployments for the stabilization branch and removes the Hobby-incompatible cron declaration. The repository workflow passed the fixture-only review. Vercel root settings and server-side push hooks remain unverified. The stabilization branch was not pushed, so there is no candidate workflow run. Staging inventory and Free capacity are unconfirmed. [Workstream I verification](VERIFICATION.md#workstream-i--safe-push-and-hosted-ci)
 
 ## Migrations
 
@@ -48,7 +49,7 @@ require owner review before production data changes.
 
 ## Next action
 
-The owner needs to confirm the Vercel Git behavior for the stabilization branch and supply the staging project names or references if they exist. With explicit push approval and confirmed isolation, push only `chore/phase-0-stabilization` and monitor the exact revision in GitHub Actions. The [deployment checklist](DEPLOYMENT_CHECKLIST.md#hosted-ci-push-gate) contains the command and separate staging, production, and incident actions.
+The owner conditionally approved the CI-only push. Confirm that every linked Vercel project honors the branch exclusion and that no push hook bypasses it, then push only `chore/phase-0-stabilization` and monitor the exact revision in GitHub Actions. Staging discovery, credential rotation and controlled cutover remain separate. The [deployment checklist](DEPLOYMENT_CHECKLIST.md#hosted-ci-push-gate) lists the exact dashboard checks and branch refspec.
 
 ## File inventory
 

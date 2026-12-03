@@ -30,3 +30,8 @@
 - Keep the Phase 0 application, CI, dependencies and seven migrations in one buildable commit. Record that commit in a follow-up documentation checkpoint so the source SHA stays stable.
 - Apply the database first during a controlled cutover. Pause the old cron and drain legacy coordination and onboarding writes during migration and app promotion. Resume one scheduler after the replacement is active and checked.
 - Treat unverified Git auto-deployment as a push blocker. Confirm that the stabilization branch cannot deploy to production or create a preview tied to production Supabase. Hosted CI can follow the owner's branch-only push approval.
+
+## Workstream I · Vercel Hobby and branch-only CI
+
+- The owner confirmed Vercel Hobby and Supabase Free. Replace the native five-minute declaration with the sole rule `git.deploymentEnabled["chore/phase-0-stabilization"] = false`. Unspecified branches retain their default Git deployment behavior. The authenticated cron endpoint remains available for a separately approved scheduler. [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration) · [Hobby cron limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing)
+- The branch-only push is conditionally authorized. It remains gated by connected-project roots and external hook confirmation because the repository rule applies to Vercel Git deployments from its effective configuration root. It cannot establish what other automation the remote repository invokes.
