@@ -15,6 +15,7 @@ export const EXPIRABLE_REQUEST_STATUSES: readonly BloodRequestStatus[] = [
   "PENDING",
   "MATCHING",
   "DONOR_CONTACTED",
+  "NO_MATCH_FOUND",
 ];
 
 export function assertOwnsRequest(ownerId: string, requesterId: string): void {
@@ -62,7 +63,7 @@ export function isOverdueForExpiry(
   if (!expiresAt || !canSystemExpire(status)) return false;
   const expires = new Date(expiresAt);
   if (Number.isNaN(expires.getTime())) return false;
-  return expires.getTime() < now.getTime();
+  return expires.getTime() <= now.getTime();
 }
 
 /** New requests always start as PENDING — never MATCHING or beyond. */

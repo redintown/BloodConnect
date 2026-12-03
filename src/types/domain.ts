@@ -102,6 +102,7 @@ export interface AcceptedMatchContact {
   bloodRequestId: string;
   requestStatus: BloodRequestStatus;
   matchStatus: "ACCEPTED";
+  reviewRequired: boolean;
   donor?: {
     name: string;
     phone: string | null;

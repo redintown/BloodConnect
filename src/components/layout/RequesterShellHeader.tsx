@@ -22,6 +22,9 @@ export function RequesterShellHeader({ email }: { email: string | null }) {
       </Link>
 
       <div className="ml-auto flex min-w-0 items-center gap-2">
+        <Link href="/account-onboarding" className="flex min-h-control items-center rounded-md px-2 text-label text-text-secondary hover:bg-muted">
+          Onboarding
+        </Link>
         {email && (
           <span className="hidden max-w-[14rem] truncate text-label text-text-secondary sm:inline">
             {email}

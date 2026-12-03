@@ -55,7 +55,8 @@ export async function registerAction(
   }
 
   const roles = await getCurrentUserRoles();
-  redirect(getSafeRedirectPath(undefined, landingRouteForRoles(roles)));
+  const organizationIntent = parsed.data.initialRole === "HOSPITAL" || parsed.data.initialRole === "BLOOD_BANK";
+  redirect(organizationIntent ? "/account-onboarding" : landingRouteForRoles(roles));
 }
 
 export async function logoutAction() {

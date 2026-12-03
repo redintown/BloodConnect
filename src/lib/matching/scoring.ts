@@ -26,15 +26,27 @@ export const MATCH_SCORE_WEIGHTS = {
 export const MATCH_SEARCH_RADII_METERS = [5_000, 15_000, 30_000] as const;
 export const MATCH_MAX_CANDIDATES = 20;
 
-/** Night window for required_by (UTC hours), per project datetime convention. */
-export const NIGHT_WINDOW_UTC = { startHourInclusive: 20, endHourExclusive: 6 } as const;
+const NIGHT_WINDOW = { startHourInclusive: 20, endHourExclusive: 6 } as const;
+const DEFAULT_MATCHING_TIME_ZONE = "Asia/Dhaka";
 
-export function isNightRequiredBy(requiredBy: string | null | undefined): boolean {
+export function isNightRequiredBy(
+  requiredBy: string | null | undefined,
+  timeZone = process.env.MATCHING_TIME_ZONE || DEFAULT_MATCHING_TIME_ZONE
+): boolean {
   if (!requiredBy) return false;
   const date = new Date(requiredBy);
   if (Number.isNaN(date.getTime())) return false;
-  const hour = date.getUTCHours();
-  return hour >= NIGHT_WINDOW_UTC.startHourInclusive || hour < NIGHT_WINDOW_UTC.endHourExclusive;
+  const options = { hour: "numeric", hourCycle: "h23" } as const;
+  if (/^[+-]/.test(timeZone)) timeZone = DEFAULT_MATCHING_TIME_ZONE;
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-GB", { ...options, timeZone });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    formatter = new Intl.DateTimeFormat("en-GB", { ...options, timeZone: DEFAULT_MATCHING_TIME_ZONE });
+  }
+  const hour = Number(formatter.format(date));
+  return hour >= NIGHT_WINDOW.startHourInclusive || hour < NIGHT_WINDOW.endHourExclusive;
 }
 
 export function verificationBoost(status: VerificationStatus): number {

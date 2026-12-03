@@ -9,11 +9,9 @@ import {
 } from "@/schemas/bloodRequest.schema";
 import {
   assertOwnsRequest,
-  canRequesterCancel,
+  CANCELLABLE_REQUEST_STATUSES,
   canRequesterEdit,
-  EXPIRABLE_REQUEST_STATUSES,
   initialRequestStatus,
-  isOverdueForExpiry,
 } from "@/lib/requests/statusRules";
 import { mapDonorResponseRpcError } from "@/lib/matches/responseRules";
 import type { BloodGroup } from "@/lib/constants/bloodGroups";
@@ -75,7 +73,7 @@ export interface BloodRequestService {
    * Atomic Phase 5 completion: DONOR_ON_THE_WAY → COMPLETED + donation write
    * + donor last_donation_date update. Requester-owned.
    */
-  markCompleted(requestId: string, requesterId: string): Promise<string>;
+  markCompleted(requestId: string, requesterId: string, matchId: string): Promise<string>;
 }
 
 async function assertActingRequester(requesterId: string) {
@@ -85,7 +83,7 @@ async function assertActingRequester(requesterId: string) {
 }
 
 async function readOwnRequestLocation(requestId: string): Promise<Coordinates> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.rpc("own_request_location", {
     p_request_id: requestId,
   });
@@ -101,7 +99,7 @@ async function readOwnRequestLocation(requestId: string): Promise<Coordinates> {
 async function writeOwnRequestLocation(requestId: string, location: Coordinates): Promise<void> {
   // encodeWgs84Point documents the WGS84 contract; the RPC owns PostGIS writes.
   locationService.encodeWgs84Point(location);
-  const supabase = createClient();
+  const supabase = await createClient();
   const { error } = await supabase.rpc("set_own_request_location", {
     p_request_id: requestId,
     p_lat: location.latitude,
@@ -133,7 +131,7 @@ async function toDomain(row: BloodRequestRow): Promise<BloodRequest> {
 }
 
 async function loadOwnRow(requestId: string, requesterId: string): Promise<BloodRequestRow | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("blood_requests")
     .select(REQUEST_COLUMNS)
@@ -145,10 +143,6 @@ async function loadOwnRow(requestId: string, requesterId: string): Promise<Blood
   return (data as BloodRequestRow | null) ?? null;
 }
 
-function expiresAtFromInput(input: CreateBloodRequestInput): string | null {
-  return input.requiredBy ?? null;
-}
-
 export const bloodRequestService: BloodRequestService = {
   async create(requesterId, input) {
     await assertActingRequester(requesterId);
@@ -158,7 +152,7 @@ export const bloodRequestService: BloodRequestService = {
       throw AppError.validation("Invalid input");
     }
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { data, error } = await supabase.rpc("create_own_blood_request", {
       p_blood_group: parsed.data.bloodGroup,
       p_quantity_units: parsed.data.quantityUnits,
@@ -167,14 +161,15 @@ export const bloodRequestService: BloodRequestService = {
       p_lng: parsed.data.location.longitude,
       p_contact_name: parsed.data.contactName,
       p_contact_phone: parsed.data.contactPhone,
-      p_hospital_id: parsed.data.hospitalId ?? null,
-      p_hospital_name_freeform: parsed.data.hospitalNameFreeform ?? null,
-      p_required_by: parsed.data.requiredBy ?? null,
-      p_notes: parsed.data.notes ?? null,
-      p_expires_at: expiresAtFromInput(parsed.data),
+      p_hospital_id: parsed.data.hospitalId ?? undefined,
+      p_hospital_name_freeform: parsed.data.hospitalNameFreeform ?? undefined,
+      p_required_by: parsed.data.requiredBy ?? undefined,
+      p_notes: parsed.data.notes ?? undefined,
+
       p_is_emergency: parsed.data.isEmergency ?? false,
     });
 
+    if (error?.code === "22023") throw AppError.validation("The request deadline must be in the future.");
     if (error || !data) throw AppError.server(error);
 
     const requestId = typeof data === "string" ? data : String(data);
@@ -217,7 +212,7 @@ export const bloodRequestService: BloodRequestService = {
       throw AppError.validation("Invalid input");
     }
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { error } = await supabase
       .from("blood_requests")
       .update({
@@ -230,7 +225,7 @@ export const bloodRequestService: BloodRequestService = {
         contact_name: parsed.data.contactName,
         contact_phone: parsed.data.contactPhone,
         notes: parsed.data.notes ?? null,
-        expires_at: expiresAtFromInput(parsed.data),
+
         is_emergency: parsed.data.isEmergency ?? false,
       })
       .eq("id", requestId)
@@ -250,33 +245,17 @@ export const bloodRequestService: BloodRequestService = {
 
   async cancel(requestId, requesterId) {
     await assertActingRequester(requesterId);
-
-    const existing = await loadOwnRow(requestId, requesterId);
-    if (!existing) throw AppError.notFound("Request not found.");
-    if (!canRequesterCancel(existing.status)) {
-      throw AppError.conflict("This request can no longer be cancelled.");
-    }
-
-    const supabase = createClient();
-    const { error } = await supabase
+    const supabase = await createClient();
+    const { data, error } = await supabase
       .from("blood_requests")
       .update({ status: "CANCELLED" })
       .eq("id", requestId)
-      .eq("requester_id", requesterId);
-
+      .eq("requester_id", requesterId)
+      .in("status", [...CANCELLABLE_REQUEST_STATUSES])
+      .select("id")
+      .maybeSingle();
     if (error) throw AppError.server(error);
-
-    try {
-      const { escalationService } = await import("@/services/escalationService");
-      try {
-        await escalationService.cancelEscalation(requestId, "REQUEST_CANCELLED");
-      } catch (escalationError) {
-        console.error("[bloodRequestService] cancelEscalation failed", escalationError);
-        await escalationService.reconcileTerminalEscalations([requestId]);
-      }
-    } catch (escalationError) {
-      console.error("[bloodRequestService] escalation close on cancel failed", escalationError);
-    }
+    if (!data) throw AppError.conflict("This request can no longer be cancelled.");
   },
 
   async getById(requestId) {
@@ -289,7 +268,7 @@ export const bloodRequestService: BloodRequestService = {
   async listForRequester(requesterId) {
     await assertActingRequester(requesterId);
 
-    const supabase = createClient();
+    const supabase = await createClient();
     const { data, error } = await supabase
       .from("blood_requests")
       .select(REQUEST_COLUMNS)
@@ -303,46 +282,9 @@ export const bloodRequestService: BloodRequestService = {
   },
 
   async expireOverdue() {
-    // System operation: bypasses the authenticated-user status restriction.
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("blood_requests")
-      .select("id, status, expires_at")
-      .not("expires_at", "is", null)
-      .in("status", [...EXPIRABLE_REQUEST_STATUSES]);
-
+    const { data, error } = await createAdminClient().rpc("expire_due_blood_requests");
     if (error) throw AppError.server(error);
-
-    const now = new Date();
-    const overdueIds = ((data as { id: string; status: BloodRequestStatus; expires_at: string }[] | null) ?? [])
-      .filter((row) => isOverdueForExpiry(row.status, row.expires_at, now))
-      .map((row) => row.id);
-
-    if (overdueIds.length === 0) return 0;
-
-    const { error: updateError } = await admin
-      .from("blood_requests")
-      .update({ status: "EXPIRED" })
-      .in("id", overdueIds)
-      .in("status", [...EXPIRABLE_REQUEST_STATUSES]);
-
-    if (updateError) throw AppError.server(updateError);
-
-    try {
-      const { escalationService } = await import("@/services/escalationService");
-      try {
-        for (const id of overdueIds) {
-          await escalationService.cancelEscalation(id, "REQUEST_EXPIRED");
-        }
-      } catch (escalationError) {
-        console.error("[bloodRequestService] cancelEscalation on expire failed", escalationError);
-        await escalationService.reconcileTerminalEscalations(overdueIds);
-      }
-    } catch (escalationError) {
-      console.error("[bloodRequestService] escalation close on expire failed", escalationError);
-    }
-
-    return overdueIds.length;
+    return data ?? 0;
   },
 
   async markMatching(requestId) {
@@ -415,11 +357,12 @@ export const bloodRequestService: BloodRequestService = {
     if (error) throw mapDonorResponseRpcError(error);
   },
 
-  async markCompleted(requestId, requesterId) {
+  async markCompleted(requestId, requesterId, matchId) {
     await assertActingRequester(requesterId);
 
     const admin = createAdminClient();
-    const { data, error } = await admin.rpc("confirm_donation_received", {
+    const { data, error } = await admin.rpc("confirm_coordinated_donation", {
+      p_match_id: matchId,
       p_request_id: requestId,
       p_requester_id: requesterId,
     });
@@ -427,18 +370,6 @@ export const bloodRequestService: BloodRequestService = {
     if (error) throw mapDonorResponseRpcError(error);
     if (!data) throw AppError.server(new Error("Missing donation id from confirm RPC"));
     const donationId = typeof data === "string" ? data : String(data);
-
-    try {
-      const { escalationService } = await import("@/services/escalationService");
-      try {
-        await escalationService.resolveEscalation(requestId, "REQUEST_COMPLETED");
-      } catch (escalationError) {
-        console.error("[bloodRequestService] resolveEscalation on complete failed", escalationError);
-        await escalationService.reconcileTerminalEscalations([requestId]);
-      }
-    } catch (escalationError) {
-      console.error("[bloodRequestService] escalation close on complete failed", escalationError);
-    }
 
     return donationId;
   },

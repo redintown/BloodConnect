@@ -142,7 +142,7 @@ describe("scoring and night boost", () => {
 
   it("applies night boost only for night required_by windows", () => {
     expect(isNightRequiredBy("2026-09-08T22:00:00.000Z")).toBe(true);
-    expect(isNightRequiredBy("2026-09-08T05:00:00.000Z")).toBe(true);
+    expect(isNightRequiredBy("2026-09-08T05:00:00.000Z")).toBe(false);
     expect(isNightRequiredBy("2026-09-08T12:00:00.000Z")).toBe(false);
     expect(isNightRequiredBy(null)).toBe(false);
 
@@ -159,6 +159,27 @@ describe("scoring and night boost", () => {
       requestRequiredBy: "2026-09-08T12:00:00.000Z",
     });
     expect(nightScore - dayScore).toBe(MATCH_SCORE_WEIGHTS.NIGHT_AVAILABILITY);
+  });
+
+  it.each([
+    ["2026-09-08T13:59:59Z", false],
+    ["2026-09-08T14:00:00Z", true],
+    ["2026-09-08T18:00:00Z", true],
+    ["2026-09-08T23:59:59Z", true],
+    ["2026-09-09T00:00:00Z", false],
+  ] as const)("applies Dhaka boundaries at %s", (instant, expected) => {
+    expect(isNightRequiredBy(instant, "Asia/Dhaka")).toBe(expected);
+  });
+
+  it("falls back to Dhaka for an invalid timezone or a numeric offset", () => {
+    expect(isNightRequiredBy("2026-09-08T14:00:00Z", "Invalid/Timezone")).toBe(true);
+    expect(isNightRequiredBy("2026-09-08T14:00:00Z", "+00:00")).toBe(true);
+    expect(isNightRequiredBy("not a timestamp", "Asia/Dhaka")).toBe(false);
+  });
+
+  it("uses the local hour across a daylight saving transition", () => {
+    expect(isNightRequiredBy("2026-03-07T10:00:00Z", "America/New_York")).toBe(true);
+    expect(isNightRequiredBy("2026-03-08T10:00:00Z", "America/New_York")).toBe(false);
   });
 
   it("is deterministic for identical inputs", () => {

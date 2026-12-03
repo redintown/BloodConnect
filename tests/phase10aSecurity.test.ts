@@ -22,15 +22,10 @@ describe("Phase 10A H1 — role self-insert hardening", () => {
     expect(migration).toContain("handle_new_user");
   });
 
-  it("assignInitialRole uses service-role only (no client INSERT reliance)", () => {
-    expect(authService).toContain("tryAdminInsertRole");
-    expect(authService).toMatch(
-      /assignInitialRole[\s\S]*tryAdminInsertRole\(userId, role\)/
-    );
-    expect(authService).not.toMatch(
-      /assignInitialRole[\s\S]*insertRole\(createClient\(\)/
-    );
-    expect(authService).toContain("session.id !== userId");
+  it("invokes only the authenticated donor enrolment operation from signup", () => {
+    expect(authService).toContain("await createClient()");
+    expect(authService).toContain('supabase.rpc("enable_own_donor_role")');
+    expect(authService).not.toMatch(/from\("user_roles"\)\s*\.insert/);
   });
 });
 

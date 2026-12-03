@@ -1,14 +1,10 @@
-/** Whole-blood interval used to derive `donor_profiles.is_eligible`. */
+/** Mirrors the UTC calendar-day interval used by donor_donation_interval_met. */
 export const MIN_DAYS_BETWEEN_DONATIONS = 56;
-
-function startOfUtcDay(date: Date): number {
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
 
 function parseIsoDateOnly(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value ? null : parsed;
 }
 
 export function nextEligibleDate(lastDonationDate: string): string | null {
@@ -27,5 +23,5 @@ export function isEligibleFromLastDonation(
   if (!next) return false;
   const nextDate = parseIsoDateOnly(next);
   if (!nextDate) return false;
-  return startOfUtcDay(now) >= startOfUtcDay(nextDate);
+  return now.getTime() >= nextDate.getTime();
 }

@@ -141,8 +141,10 @@ describe("Phase 7 source architecture", () => {
     expect(source).toContain("processDueEscalations");
     expect(source).toContain("BLOOD_BANKS_HOSPITALS");
     expect(source).toContain("ADMIN_INTERVENTION");
-    expect(source).toContain("find_nearby_escalation_organizations");
-    expect(source).toContain("ESCALATION_ORG");
+    expect(source).toContain("publish_emergency_escalation");
+    const delivery = readFileSync(path.join(root, "supabase/migrations/0023_phase0_escalation_delivery.sql"), "utf8");
+    expect(delivery).toContain("find_nearby_escalation_organizations");
+    expect(delivery).toContain("ESCALATION_ORG");
     expect(source).not.toContain("COMPATIBLE_DONORS_BY_RECIPIENT");
     expect(source).not.toContain("scoreMatchCandidate");
     expect(source).not.toContain("find_nearby_match_candidates");

@@ -8,7 +8,7 @@ function todayIsoDate(): string {
 }
 
 export const donorProfileSchema = z.object({
-  bloodGroup: z.enum(BLOOD_GROUPS, { errorMap: () => ({ message: "Select a blood group." }) }),
+  bloodGroup: z.enum(BLOOD_GROUPS, { error: "Select a blood group." }),
   lastDonationDate: z
     .union([z.string().date(), z.literal(""), z.null(), z.undefined()])
     .transform((value) => (value ? value : null))

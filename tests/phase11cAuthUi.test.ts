@@ -84,8 +84,8 @@ describe("Phase 11C — auth pages", () => {
     expect(page).toContain('export const dynamic = "force-dynamic"');
     expect(page).toContain("await getCurrentUser()");
     expect(page).toContain("await getCurrentUserRoles()");
-    expect(page).toContain("getSafeRedirectPath(searchParams.next, landingRouteForRoles(roles))");
-    expect(page).toContain("<LoginForm next={searchParams.next} />");
+    expect(page).toContain("getSafeRedirectPath(next, landingRouteForRoles(roles))");
+    expect(page).toContain("<LoginForm next={next} />");
   });
 
   it("keeps the register redirect unchanged", () => {
@@ -216,7 +216,7 @@ describe("Phase 11C — register form behaviour preserved", () => {
   });
 
   it("adds no fields beyond the existing schema", () => {
-    const schemaKeys = Object.keys(registerSchema._def.schema.shape).sort();
+    const schemaKeys = Object.keys(registerSchema.shape).sort();
     expect(schemaKeys).toEqual([
       "confirmPassword",
       "email",

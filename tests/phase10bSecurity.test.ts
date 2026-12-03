@@ -99,7 +99,7 @@ describe("Phase 10B P10B-11 / P10B-12 / P10B-13 production config", () => {
     const escalation = read("src/services/escalationService.ts");
     const route = read("src/app/api/cron/escalate/route.ts");
     expect(escalation).toContain("failed += 1");
-    expect(escalation).toContain("processDueEscalations item failed");
+    expect(route).toContain("partial_failure");
     expect(route).toContain("maxDuration");
     expect(route).toContain("handleEscalationCron");
   });

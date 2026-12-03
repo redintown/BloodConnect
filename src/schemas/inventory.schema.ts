@@ -7,7 +7,7 @@ export const INVENTORY_DELTA_ABS_MAX = 10_000;
 export const adjustInventorySchema = z.object({
   bloodGroup: z.enum(BLOOD_GROUPS),
   delta: z
-    .number({ invalid_type_error: "Delta must be an integer." })
+    .number({ error: "Delta must be an integer." })
     .int("Delta must be an integer.")
     .refine((value) => value !== 0, "Delta must not be zero.")
     .refine(

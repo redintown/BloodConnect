@@ -1,6 +1,7 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/config/env";
+import type { Database } from "@/types/database";
 
 /**
  * Refreshes the Supabase auth session on every request so server components
@@ -10,21 +11,21 @@ import { env } from "@/config/env";
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request: { headers: request.headers } });
 
-  const supabase = createServerClient(
+  const supabase = createServerClient<Database>(
     env.NEXT_PUBLIC_SUPABASE_URL(),
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY(),
     {
       cookies: {
-        get(name: string) {
-          return request.cookies.get(name)?.value;
+        getAll() {
+          return request.cookies.getAll();
         },
-        set(name: string, value: string, options: CookieOptions) {
-          response = NextResponse.next({ request: { headers: request.headers } });
-          response.cookies.set({ name, value, ...options });
-        },
-        remove(name: string, options: CookieOptions) {
-          response = NextResponse.next({ request: { headers: request.headers } });
-          response.cookies.set({ name, value: "", ...options });
+        setAll(cookiesToSet, headers) {
+          for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
+          const updated = NextResponse.next({ request: { headers: request.headers } });
+          for (const cookie of response.cookies.getAll()) updated.cookies.set(cookie);
+          for (const { name, value, options } of cookiesToSet) updated.cookies.set(name, value, options);
+          for (const [name, value] of Object.entries(headers ?? {})) updated.headers.set(name, value);
+          response = updated;
         },
       },
     }

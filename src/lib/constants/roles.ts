@@ -2,7 +2,7 @@ export const APP_ROLES = ["REQUESTER", "DONOR", "HOSPITAL", "BLOOD_BANK", "ADMIN
 
 export type AppRole = (typeof APP_ROLES)[number];
 
-/** Roles a person may pick at registration. ADMIN is never self-assigned. */
+/** Signup intents shown in the registration form. Organization access requires approval. */
 export const SELF_ASSIGNABLE_ROLES = ["REQUESTER", "DONOR", "HOSPITAL", "BLOOD_BANK"] as const;
 
 export type SelfAssignableRole = (typeof SELF_ASSIGNABLE_ROLES)[number];

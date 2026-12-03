@@ -5,7 +5,7 @@ import { contactInfoSchema, coordinatesSchema } from "@/schemas/contact.schema";
 
 export const createBloodRequestSchema = z
   .object({
-    bloodGroup: z.enum(BLOOD_GROUPS, { errorMap: () => ({ message: "Select a blood group." }) }),
+    bloodGroup: z.enum(BLOOD_GROUPS, { error: "Select a blood group." }),
     quantityUnits: z.coerce.number().int().min(1).max(20),
     urgency: z.enum(REQUEST_URGENCIES),
     requiredBy: z.string().datetime().optional().nullable(),

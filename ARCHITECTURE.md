@@ -109,7 +109,7 @@ Privacy:
 
 Additive migration `0014_phase10a_security_hardening.sql` (must be applied to live Supabase separately):
 
-- Drop client `user_roles` self-insert; bootstrap remains `handle_new_user` + service-role `assignInitialRole`.
+- Drop client `user_roles` self-insert. Phase 0 bootstrap grants Requester, authenticated donor enrollment grants Donor, and verified organization approval grants the organization role.
 - Org create/update/submit/location RPCs require matching `HOSPITAL` / `BLOOD_BANK` role.
 - Public search RPC EXECUTE is `service_role` only; `/find-blood` stays public via Server Action → `createAdminClient()`.
 - Org before-write triggers lock `verification_notes` (parity with donors).

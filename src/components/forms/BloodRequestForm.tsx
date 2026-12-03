@@ -291,7 +291,9 @@ export function BloodRequestForm({
 
         <FormField
           label="Needed by"
-          helperText="Optional. Used as the request expiry time."
+          helperText={isEmergency
+            ? "Optional. Emergency requests without a deadline expire 4 hours after creation."
+            : "Optional. Standard requests without a deadline expire 24 hours after creation."}
           error={fieldErrors.requiredBy || null}
         >
           {({ id, describedBy, invalid, className }) => (

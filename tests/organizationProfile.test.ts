@@ -36,15 +36,16 @@ describe("Phase 8A schemas", () => {
   });
 
   it("requires a rejection reason for admin reject", () => {
+    const organizationId = "11111111-1111-4111-8111-111111111111";
     expect(
       orgRejectSchema.safeParse({
-        organizationId: "11111111-1111-1111-1111-111111111111",
+        organizationId,
         reason: "Incomplete documents",
       }).success
     ).toBe(true);
     expect(
       orgRejectSchema.safeParse({
-        organizationId: "11111111-1111-1111-1111-111111111111",
+        organizationId,
         reason: "no",
       }).success
     ).toBe(false);

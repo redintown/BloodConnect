@@ -57,17 +57,12 @@ describe("Pre-Phase-8 hardening", () => {
     expect(escalation).toContain("reconcileTerminalEscalations");
     expect(escalation).toContain("reconciled");
 
-    const matchResponse = readFileSync(
-      path.join(root, "src/services/matchResponseService.ts"),
+    const coordination = readFileSync(
+      path.join(root, "supabase/migrations/0020_phase0_donor_coordination.sql"),
       "utf8"
     );
-    expect(matchResponse).toContain("reconcileTerminalEscalations");
-
-    const bloodRequest = readFileSync(
-      path.join(root, "src/services/bloodRequestService.ts"),
-      "utf8"
-    );
-    expect(bloodRequest).toContain("reconcileTerminalEscalations");
+    expect(coordination).toContain("after update of status on public.blood_requests");
+    expect(coordination).toContain("update public.emergency_events");
   });
 
   it("hardens cron CRON_SECRET with timing-safe compare; Vercel Cron uses authenticated GET", () => {
@@ -105,9 +100,9 @@ describe("Pre-Phase-8 hardening", () => {
     expect(bloodBank).toContain("getNamesByIds");
   });
 
-  it("binds assignInitialRole admin fallback to the session user", () => {
-    const source = readFileSync(path.join(root, "src/services/authService.ts"), "utf8");
-    expect(source).toContain("session.id !== userId");
-    expect(source).toContain("tryAdminInsertRole");
+  it("binds donor onboarding to the authenticated database identity", () => {
+    const source = readFileSync(path.join(root, "supabase/migrations/0017_phase0_account_onboarding.sql"), "utf8");
+    expect(source).toContain("applicant uuid := auth.uid()");
+    expect(source).toContain("values (applicant, 'DONOR')");
   });
 });

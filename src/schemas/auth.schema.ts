@@ -18,7 +18,7 @@ export const registerSchema = z
     password: z.string().min(8, "Password must be at least 8 characters."),
     confirmPassword: z.string(),
     initialRole: z.enum(SELF_ASSIGNABLE_ROLES, {
-      errorMap: () => ({ message: "Select a role." }),
+      error: "Select a role.",
     }),
   })
   .refine((data) => data.password === data.confirmPassword, {

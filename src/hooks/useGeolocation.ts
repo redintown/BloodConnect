@@ -15,7 +15,7 @@ interface UseGeolocationState {
  * component. Kept separate from locationService (which is import-safe on
  * the server) because this one touches `navigator` directly.
  */
-export function useGeolocation(): UseGeolocationState {
+export function useGeolocation(onLocated?: (value: Coordinates) => void): UseGeolocationState {
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +31,9 @@ export function useGeolocation(): UseGeolocationState {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoordinates({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        const value = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        setCoordinates(value);
+        onLocated?.(value);
         setLoading(false);
       },
       () => {
@@ -40,7 +42,7 @@ export function useGeolocation(): UseGeolocationState {
       },
       { enableHighAccuracy: true, timeout: 10_000 }
     );
-  }, []);
+  }, [onLocated]);
 
   return { coordinates, loading, error, request };
 }

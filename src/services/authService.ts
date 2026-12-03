@@ -6,7 +6,6 @@ import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from
 import {
   isSelfAssignableRole,
   type AppRole,
-  type SelfAssignableRole,
 } from "@/lib/constants/roles";
 import {
   assertAuthenticated,
@@ -19,14 +18,10 @@ import { isObfuscatedDuplicateSignUp } from "@/lib/auth/signUpGuards";
 /**
  * Owns auth.users, profiles (signup bootstrap), and user_roles.
  * Authorization helpers here are the source of truth for privileged
- * service methods and route-group layouts — never a client-side flag.
+ * service methods and route-group layouts.
  */
 
-type MutatingClient = {
-  from: (table: string) => {
-    insert: (values: Record<string, unknown>) => PromiseLike<{ error: { code?: string } | null }>;
-  };
-};
+type ProfileClient = Pick<Awaited<ReturnType<typeof createClient>>, "from">;
 
 function isUniqueViolation(error: { code?: string } | null): boolean {
   return error?.code === "23505";
@@ -42,14 +37,8 @@ function profileFromUser(user: User) {
   return { id: user.id, full_name: fullName, phone };
 }
 
-async function insertProfile(supabase: MutatingClient, user: User): Promise<boolean> {
+async function insertProfile(supabase: ProfileClient, user: User): Promise<boolean> {
   const { error } = await supabase.from("profiles").insert(profileFromUser(user));
-  if (!error || isUniqueViolation(error)) return true;
-  return false;
-}
-
-async function insertRole(supabase: MutatingClient, userId: string, role: SelfAssignableRole): Promise<boolean> {
-  const { error } = await supabase.from("user_roles").insert({ user_id: userId, role });
   if (!error || isUniqueViolation(error)) return true;
   return false;
 }
@@ -58,17 +47,7 @@ async function tryAdminInsertProfile(user: User): Promise<boolean> {
   try {
     return await insertProfile(createAdminClient(), user);
   } catch (cause) {
-    // Missing service-role key or browser-guard — caller decides whether
-    // the trigger already created the row.
-    if (cause instanceof AppError) throw cause;
-    return false;
-  }
-}
-
-async function tryAdminInsertRole(userId: string, role: SelfAssignableRole): Promise<boolean> {
-  try {
-    return await insertRole(createAdminClient(), userId, role);
-  } catch (cause) {
+    // The caller checks whether the trigger already created the row.
     if (cause instanceof AppError) throw cause;
     return false;
   }
@@ -80,7 +59,7 @@ async function tryAdminInsertRole(userId: string, role: SelfAssignableRole): Pro
  * client when there is no session yet (email confirmation).
  */
 export async function ensureProfile(user: User): Promise<void> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data: existing, error: readError } = await supabase
     .from("profiles")
     .select("id")
@@ -99,45 +78,19 @@ export async function ensureProfile(user: User): Promise<void> {
   if (!created) throw AppError.server();
 }
 
-/**
- * Assigns a single initial role. ADMIN is rejected even if a caller bypasses
- * the Zod schema. Idempotent on (user_id, role).
- * Session-bound: userId must match the authenticated session (blocks service-role
- * role inserts for an arbitrary other user).
- */
-export async function assignInitialRole(userId: string, role: unknown): Promise<void> {
-  if (!isSelfAssignableRole(role)) {
-    throw AppError.unauthorized("Unauthorized");
-  }
-
-  const session = await getCurrentUser();
-  if (!session || session.id !== userId) {
-    throw AppError.unauthorized("Unauthorized");
-  }
-
-  // Phase 10A: clients cannot INSERT into user_roles (RLS). Use service-role only.
-  // Primary bootstrap remains handle_new_user() DEFINER trigger on signup.
-  const assigned = await tryAdminInsertRole(userId, role);
-  if (assigned) return;
-
-  const roles = await getCurrentUserRoles();
-  if (roles.includes(role)) return;
-
-  throw AppError.server();
+export async function enableDonorOnboarding(): Promise<void> {
+  await requireAuth();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("enable_own_donor_role");
+  if (error) throw AppError.server(error);
 }
 
-async function bootstrapAccount(user: User, initialRole?: unknown): Promise<void> {
+async function bootstrapAccount(user: User): Promise<void> {
   await ensureProfile(user);
-
-  const roles = await getCurrentUserRoles();
-  if (roles.length > 0) return;
-
-  const hint =
-    initialRole ??
-    (typeof user.user_metadata?.initial_role === "string" ? user.user_metadata.initial_role : undefined);
-
-  if (isSelfAssignableRole(hint)) {
-    await assignInitialRole(user.id, hint);
+  // An intent can only opt the authenticated account into public donor onboarding.
+  if ((user.user_metadata?.onboarding_intent ?? user.user_metadata?.initial_role) === "DONOR") {
+    const roles = await getCurrentUserRoles();
+    if (!roles.includes("DONOR")) await enableDonorOnboarding();
   }
 }
 
@@ -150,7 +103,7 @@ export async function registerUser(input: RegisterInput) {
     throw AppError.unauthorized("Unauthorized");
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
@@ -158,7 +111,7 @@ export async function registerUser(input: RegisterInput) {
       data: {
         full_name: parsed.data.fullName,
         phone: parsed.data.phone,
-        initial_role: parsed.data.initialRole,
+        onboarding_intent: parsed.data.initialRole,
       },
     },
   });
@@ -173,15 +126,7 @@ export async function registerUser(input: RegisterInput) {
     return { user: data.user, session: null };
   }
 
-  try {
-    await bootstrapAccount(data.user, parsed.data.initialRole);
-  } catch (cause) {
-    // Auth user exists; profile/role retries happen on next login via
-    // bootstrapAccount. Don't leak setup details.
-    if (data.session) {
-      throw cause instanceof AppError ? cause : AppError.server(cause);
-    }
-  }
+  if (data.session) await bootstrapAccount(data.user);
 
   return { user: data.user, session: data.session };
 }
@@ -192,7 +137,7 @@ export async function loginUser(input: LoginInput) {
     throw AppError.validation("Invalid input");
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
@@ -206,31 +151,28 @@ export async function loginUser(input: LoginInput) {
 }
 
 export async function logoutUser() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { error } = await supabase.auth.signOut();
   if (error) throw mapAuthError(error);
 }
 
 export async function getCurrentUser() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser();
 
-  // A missing/invalid session is not a server failure — callers treat null
-  // as logged-out. mapAuthError is reserved for login/signup mutations.
+  // Callers treat a missing or invalid session as logged out.
   if (error || !user) return null;
   return user;
 }
 
 /**
- * Returns the caller's roles from `user_roles`. This — not any client-side
- * flag — is the source of truth for authorization checks in services and
- * route handlers.
+ * Returns the caller's roles from `user_roles` for service and routing authorization.
  */
 export async function getCurrentUserRoles(): Promise<AppRole[]> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

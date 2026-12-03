@@ -4,10 +4,8 @@ Emergency blood donor coordination PWA. When someone urgently needs blood,
 they can create a request and reach nearby, compatible, currently-available
 donors as fast as possible — including at night.
 
-This repo is being built in phases (see **Roadmap** below). This is
-**Phase 0 — Foundation**: project scaffolding, database schema, types,
-service interfaces, and route/page skeletons. Almost nothing is wired up to
-real data yet — that's intentional.
+The web app and Supabase backend are being stabilized before mobile work.
+See [Phase 0 verification and release gates](./docs/phase-0/PROGRESS.md).
 
 ## Tech stack
 
@@ -21,7 +19,7 @@ real data yet — that's intentional.
 ## Setup
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local   # then fill in the Supabase values below
 npm run dev
 ```
@@ -36,25 +34,21 @@ client components, never prefixed `NEXT\_PUBLIC\_`. The service-role key
 bypasses Row Level Security, so it only lives in `lib/supabase/server.ts`'s
 `createAdminClient()`, which throws if it's ever called in the browser.
 
-## Supabase setup
+## Supabase setup and database checks
 
-1. Create a project at [supabase.com](https://supabase.com).
-2. Copy the project URL and anon key into `.env.local`.
-3. Enable the **PostGIS** extension: Database → Extensions → `postgis`.
-4. Run the migration:
+Use Node 22. For credential-free database checks, run `npm run test:db` and
+`npm run db:types -- --check`. After a migration, run `npm run db:types`
+to regenerate the database definitions. See the [integration guide](./tests/integration/README.md)
+for PostgreSQL concurrency checks and [the deployment checklist](./docs/phase-0/DEPLOYMENT_CHECKLIST.md)
+for environment setup, PostGIS prerequisites and migration commands.
 
-```bash
-   npx supabase link --project-ref <your-project-ref>
-   npx supabase db push
-   ```
+## Scheduled expiry and escalation
 
-   (or paste `supabase/migrations/0001\_init.sql` into the SQL editor).
-
-5. Regenerate types once the schema is live:
-
-```bash
-   npx supabase gen types typescript --project-id <project-id> > src/types/database.ts
-   ```
+`vercel.json` schedules `GET /api/cron/escalate` every five minutes on a
+compatible Vercel plan. The route requires `CRON_SECRET` and accepts
+authenticated `POST` for an approved external scheduler. Confirm the deployed
+plan and choose a single scheduler before production activation. A cron run
+processes expiry, donor inactivity and eligible emergency escalation.
 
 ## Development commands
 
