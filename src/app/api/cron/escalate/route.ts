@@ -7,9 +7,8 @@ import { createAdminClient } from "@/lib/supabase/server";
  * Cron-ready escalation processor.
  * Auth: Authorization: Bearer <CRON_SECRET> or x-cron-secret header.
  *
- * Vercel Cron invokes this path on a schedule (see vercel.json) via GET with
- * Authorization: Bearer $CRON_SECRET when CRON_SECRET is configured.
- * External schedulers should prefer POST. Unauthenticated calls are rejected.
+ * The endpoint accepts authenticated GET and POST. An approved external
+ * scheduler should prefer POST. The Hobby deployment has no native schedule.
  */
 
 /** Vercel / Next.js route segment config — ignored on platforms that don't support it. */

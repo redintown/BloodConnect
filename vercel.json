@@ -1,9 +1,8 @@
 
 {
-  "crons": [
-    {
-      "path": "/api/cron/escalate",
-      "schedule": "*/5 * * * *"
+  "git": {
+    "deploymentEnabled": {
+      "chore/phase-0-stabilization": false
     }
-  ]
+  }
 }

@@ -44,11 +44,11 @@ for environment setup, PostGIS prerequisites and migration commands.
 
 ## Scheduled expiry and escalation
 
-`vercel.json` schedules `GET /api/cron/escalate` every five minutes on a
-compatible Vercel plan. The route requires `CRON_SECRET` and accepts
-authenticated `POST` for an approved external scheduler. Confirm the deployed
-plan and choose a single scheduler before production activation. A cron run
-processes expiry, donor inactivity and eligible emergency escalation.
+The checked-in Vercel configuration leaves native cron disabled on Hobby.
+`/api/cron/escalate` requires `CRON_SECRET` for GET and POST. An approved
+external scheduler can use POST once the owner verifies and selects one
+production scheduler. A cron run processes expiry, donor inactivity and
+eligible emergency escalation.
 
 ## Development commands
 
@@ -122,7 +122,7 @@ tests/            a small set of representative unit tests
 
 * **Phase 4** — normal donor matching.
 * **Phase 6** — Emergency Response (donor opt-in / YES·NO); not escalation.
-* **Phase 7** — escalate unresolved *emergency* requests to verified nearby hospitals/blood banks, then admin. Cron: `/api/cron/escalate` with `CRON_SECRET` (Vercel schedule every 5 minutes via `vercel.json`; also runs `expireOverdue` before escalation).
+* **Phase 7** — escalate unresolved *emergency* requests to verified nearby hospitals/blood banks, then admin. `/api/cron/escalate` requires `CRON_SECRET` and processes request expiry before escalation. Production scheduling requires separate approval.
 * **Phase 8** — hospital/blood-bank product.
   * **8A** — profile + ownership/RLS + admin org verification.
   * **8B** — owner inventory (`units_available` only), atomic adjust + audit.

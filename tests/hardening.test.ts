@@ -65,7 +65,7 @@ describe("Pre-Phase-8 hardening", () => {
     expect(coordination).toContain("update public.emergency_events");
   });
 
-  it("hardens cron CRON_SECRET with timing-safe compare; Vercel Cron uses authenticated GET", () => {
+  it("protects the GET and POST cron handlers with a timing-safe secret comparison", () => {
     const route = readFileSync(path.join(root, "src/app/api/cron/escalate/route.ts"), "utf8");
     expect(route).toContain("timingSafeEqual");
     expect(route).toContain("CRON_SECRET");
@@ -77,10 +77,6 @@ describe("Pre-Phase-8 hardening", () => {
 
     const envExample = readFileSync(path.join(root, ".env.example"), "utf8");
     expect(envExample).toContain("CRON_SECRET=");
-
-    const vercel = readFileSync(path.join(root, "vercel.json"), "utf8");
-    expect(vercel).toContain("/api/cron/escalate");
-    expect(vercel).toContain("*/5 * * * *");
   });
 
   it("routes org name/own-org reads through hospital/bloodBank services", () => {
